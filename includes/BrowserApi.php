@@ -122,12 +122,18 @@ final class BrowserApi
         }
         $identity = Identity::byUser($id);
         $managed = EmailRecovery::managed($id);
+        $usable = false;
+        if ($context==='checkout' && $mobile!==null && $mobile!=='') {
+            try { Mobile::normalize($mobile); $usable=true; }
+            catch (\InvalidArgumentException $error) { /* Invalid native value is not a usable verification source. */ }
+        }
         return [
             'authenticated' => $id > 0,
             'native_session' => $id > 0 && SessionProof::currentToken($id)!=='',
             'user_id' => $context === 'checkout' ? $id : 0,
             'qualified' => $context === 'checkout' ? CheckoutGate::qualified($mobile) : SessionProof::qualifies(),
             'account_mobile' => $context==='checkout' && $id>0 && SessionProof::currentToken($id)!=='' && $identity ? $identity->mobile : '',
+            'phone_usable' => $usable,
             'phone_matches' => $identity === null || $mobile === null || $mobile === '' || CheckoutGate::matchesMobile($mobile),
             'recent_proof' => SessionProof::qualifies(SessionProof::LINK_FRESHNESS),
             'can_link' => $id > 0 && AccountPolicy::canLinkWithoutPassword($id, $identity),

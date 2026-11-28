@@ -59,6 +59,12 @@ switch($mode){
         if (!is_int($id)||$id<=0)throw new RuntimeException('Alias fixture account failed');
         if($mobile!=='')Identity::bind($id,$mobile,'absent');
         echo wp_json_encode(compact('id','login','password','email'));break;
+    case 'state-form':
+        // Presentation-only fixture: no account, session, credential or
+        // operation is created. The browser supplies inert response objects.
+        $surface=$argv[2]??'';
+        if(!in_array($surface,['profile','login'],true))throw new RuntimeException('Invalid presentation fixture');
+        echo \ACh\WPAccounts\Frontend::render('account',$surface,$url.'/fixture-state-view','');break;
     case 'sms':
         $state=$argv[2]??'';
         if(!in_array($state,['accepted','failed','uncertain'],true))throw new RuntimeException('Unknown fixture delivery state');

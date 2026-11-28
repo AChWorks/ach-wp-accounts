@@ -57,6 +57,60 @@ async function paid(page,phone,email,priorUrl,selector='#place_order, .wc-block-
     assert.ok(order && order.customer>0 && order.items===1 && order.gateway==='bacs', 'native order not paid by fixture gateway');
     return order;
 }
+// Representative host-controlled native phone fields. The fixture uses
+// ordinary non-Iranian contact numbers to exercise the supported-number
+// mismatch without changing the native payment implementation.
+async function exceptionalPhoneSources(page,fieldSelector,paySelector,valid,kind){
+    const root=page.locator(otpRoot),phone=page.locator(fieldSelector),pay=page.locator(paySelector);
+    const status=root.locator('[data-ach-status]'),cancel=root.locator('[data-ach-cancel]');
+    async function nativeValue(value){
+        await phone.fill(value);
+        if(kind==='blocks')await page.waitForFunction(value=>{
+            const wc=window.wc?.wcBlocksData;
+            return window.wp?.data?.select(wc.cartStore)?.getCustomerData()?.billingAddress?.phone===value;
+        },value);
+    }
+    async function assertRejected(text){
+        await pay.click();
+        await status.filter({hasText:text}).waitFor({state:'visible'});
+        assert.equal(await status.getAttribute('data-feedback'),'error');
+        assert.equal(await root.locator('[data-ach-mobile]').isVisible(),false);
+        assert.equal(await root.locator('[data-ach-code]').isVisible(),false);
+        await cancel.click();
+    }
+    await nativeValue('2025550100');
+    await assertRejected('Enter a valid mobile number before payment.');
+    await phone.evaluate(e=>e.readOnly=true);
+    await assertRejected('The checkout mobile number cannot be used or changed here.');
+    assert.equal(await phone.inputValue(),'2025550100','Readonly host data was overwritten');
+    await phone.evaluate(e=>e.readOnly=false);
+    if(kind==='classic'){
+        await nativeValue('');
+        await phone.evaluate(e=>e.readOnly=true);
+        await pay.click();
+        await root.locator('[data-ach-mobile]').waitFor({state:'visible'});
+        assert.equal(await root.locator('[data-ach-mobile]').evaluate(e=>e.readOnly),false);
+        await cancel.click();
+        await phone.evaluate(e=>{
+            window.fixtureDetachedPhone={node:e,parent:e.parentNode,next:e.nextSibling};
+            e.remove();
+        });
+        try{
+            await pay.click();
+            await root.locator('[data-ach-mobile]').waitFor({state:'visible'});
+            await cancel.click();
+        }finally{
+            await page.evaluate(()=>{
+                const saved=window.fixtureDetachedPhone;
+                saved.parent.insertBefore(saved.node,saved.next);
+                saved.node.readOnly=false;
+                delete window.fixtureDetachedPhone;
+            });
+        }
+    }
+    await nativeValue(valid);
+    await phone.evaluate(e=>e.readOnly=true);
+}
 async function signIn(page,mobile) {
     await page.locator('[data-ach-mobile]').fill(mobile);
     await page.locator('[data-ach-submit]').click();
@@ -306,10 +360,13 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         await page.locator('.cart-discount.coupon-fixture5').waitFor({state:'visible'});
         await page.locator('#payment_method_bacs').check();
         await page.waitForFunction(()=>!document.querySelector('form.checkout .blockUI'),{},{timeout:20000});
+        await exceptionalPhoneSources(page,'#billing_phone','#place_order',mobile,'classic');
         const before=page.url();
         await page.locator('#place_order').click();
         await page.locator(codeField).waitFor({state:'visible'});
         assert.equal(await page.locator(otpRoot+' [data-ach-mobile]').isVisible(),false,'Duplicate native billing mobile rendered');
+        await page.locator('#billing_phone').evaluate(e=>e.readOnly=false);
+        assert.equal(await page.locator(otpRoot+' [data-ach-cancel]').innerText(),'Cancel verification');
         assert.equal(await page.locator(otpRoot).evaluate(e=>e.previousElementSibling?.querySelector('#billing_phone')!==null &&
             e.previousElementSibling?.querySelector('#billing_phone')!==undefined),true,'Classic verification is not anchored to phone field');
         await capture(page,'classic-checkout-code',page.locator(otpRoot));
@@ -325,6 +382,9 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         assert.equal(page.url(),before,'verification reloaded checkout');
         assert.equal(await page.locator(otpRoot+' [data-ach-success-title]').innerText(),'Mobile number verified.');
         await capture(page,'classic-checkout-verified',page.locator(otpRoot));
+        assert.equal(await page.locator(otpRoot+' [data-ach-cancel]').innerText(),'Close');
+        await page.locator(otpRoot+' [data-ach-cancel]').click();
+        assert.equal(await page.locator(otpRoot).isVisible(),false);
         assert.equal(await page.locator('#billing_phone').inputValue(),mobile);
         assert.equal(await page.locator('#billing_email').inputValue(),email);
         assert.equal(await page.locator('#order_comments').inputValue(),'Changed after OTP started');
@@ -370,10 +430,12 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         const blockMobile='09125557772',blockEmail='blocks@example.invalid';
         const blockFields=Object.fromEntries(Object.entries(addresses).map(([k,v])=>['#billing-'+k,v]));
         await setFields(block,{...blockFields,'#billing-phone':blockMobile,'#email':blockEmail});
+        await exceptionalPhoneSources(block,'#billing-phone','.wc-block-components-checkout-place-order-button',blockMobile,'blocks');
         const blockBefore=block.url();
         await block.locator('.wc-block-components-checkout-place-order-button').click();
         await block.locator(codeField).waitFor({state:'visible'});
         assert.equal(await block.locator(otpRoot+' [data-ach-mobile]').isVisible(),false,'Blocks rendered duplicate mobile');
+        await block.locator('#billing-phone').evaluate(e=>e.readOnly=false);
         assert.equal(await block.locator(otpRoot).evaluate(e=>!!e.closest('[data-ach-blocks-anchor]')),true,'Registered Blocks verification mount not used');
         await capture(block,'blocks-checkout-code',block.locator(otpRoot));
         await otp(block,blockMobile);
