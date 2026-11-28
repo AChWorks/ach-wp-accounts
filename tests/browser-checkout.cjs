@@ -185,6 +185,8 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         await experience.locator('form[data-ach-native-method=reset-email] button[type=submit]').click();
         await experience.getByText('If the account is eligible for recovery, a password reset link will be sent.',{exact:true}).waitFor();
         assert.equal(await experience.evaluate(()=>window.achFixtureDocument),'same-document');
+        await experience.locator('.ach-auth-methods a[href*="ach_accounts_method=password"]').click();
+        await experience.locator('form[data-ach-native-method=password]').waitFor({state:'visible'});
         await experience.locator('a[href*="ach_accounts_method=mobile"]').first().click();
         await experience.locator('[data-ach-mobile]').waitFor({state:'visible'});
         assert.equal(await experience.locator('[data-ach-mobile]').inputValue(),'09125557780');
@@ -241,7 +243,7 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         const recovery=await resetContext.newPage();
         await recovery.goto(fixture.account);
         await recovery.locator('a[data-ach-reset]').click();
-        await recovery.locator('a[href*="ach_accounts_method=reset-mobile"]').click();
+        await recovery.locator('a[href*="ach_accounts_method=reset-email"]').waitFor({state:'visible'});
         await recovery.locator('[data-ach-mobile]').fill(reset.mobile);
         await recovery.locator('[data-ach-submit]').click();
         await recovery.locator(codeField).waitFor({state:'visible'});
