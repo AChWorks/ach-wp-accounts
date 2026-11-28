@@ -21,6 +21,40 @@ async function screenshot(page,name) {
 async function fits(page) {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Horizontal page overflow');
 }
+// Observe the actual success panel in the old document. A held navigation
+// makes Playwright locators wait for the very navigation under test. Store
+// only nonsecret DOM facts in this disposable same-origin browser session;
+// never add a delay to the application's redirect or intercept its outcome.
+async function observeLoginSuccess(page) {
+    await page.evaluate(() => {
+        const key='ach-fixture-login-success';
+        sessionStorage.removeItem(key);
+        const visible=node=>!!(node && node.getClientRects().length && getComputedStyle(node).visibility==='visible');
+        const observer=new MutationObserver(()=>{
+            const success=document.querySelector('[data-ach-success]');
+            if(!visible(success))return;
+            const title=success.querySelector('strong');
+            const snapshot={title:title?.textContent||'',
+                formVisible:visible(document.querySelector('[data-ach-accounts] [data-ach-form]')),
+                methodsVisible:visible(document.querySelector('.ach-auth-methods')),
+                codeCleared:!(document.querySelector('[data-ach-code]')?.value),
+                nativeFormPresent:!!document.querySelector('form[data-ach-native-method=password]')};
+            sessionStorage.setItem(key,JSON.stringify(snapshot));
+            observer.disconnect();
+        });
+        observer.observe(document.body,{childList:true,subtree:true,attributes:true,characterData:true});
+    });
+}
+async function loginSuccessObservation(page) {
+    await page.locator('.woocommerce-MyAccount-navigation').waitFor();
+    const state=await page.evaluate(()=>{
+        const key='ach-fixture-login-success', raw=sessionStorage.getItem(key);
+        sessionStorage.removeItem(key);return raw?JSON.parse(raw):null;
+    });
+    assert.ok(state,'No visible success panel observed before the actual redirect');
+    assert.equal(state.title,'Sign-in successful.');
+    return state;
+}
 async function probe(browser,label,fn) {
     const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844}});
     const page=await context.newPage();
@@ -450,17 +484,12 @@ async function changeWithPassword(root) {
             await q(root,'code').waitFor();
             assert.equal(fs.readFileSync(path.join(dir,'browser-otp.json'),'utf8'),record,'Exact issue retry generated another code');
             await q(root,'code').fill(JSON.parse(record).code);
-            const destination=await root.getAttribute('data-return');
-            await duringRequest(page,req=>req.isNavigationRequest()&&req.method()==='GET'&&req.url()===destination,
-                ()=>q(root,'submit').click(),async()=>{
-                    await q(root,'success').waitFor({state:'visible'});
-                    assert.equal(await q(root,'success-title').innerText(),'Sign-in successful.');
-                    assert.equal(await q(root,'form').isVisible(),false);
-                    assert.equal(await page.locator('.ach-auth-methods').isVisible(),false);
-                    assert.equal(await q(root,'code').inputValue(),'');
-                    await screenshot(page,'otp-login-success');
-                });
-            await page.locator('.woocommerce-MyAccount-navigation').waitFor();
+            await observeLoginSuccess(page);
+            await q(root,'submit').click();
+            const observed=await loginSuccessObservation(page);
+            assert.equal(observed.formVisible,false);
+            assert.equal(observed.methodsVisible,false);
+            assert.equal(observed.codeCleared,true);
         });
 
         await probe(browser,'profile first binding needs no repeated password; established replacement needs existing proof',async page=>{
@@ -546,16 +575,10 @@ async function changeWithPassword(root) {
             await password.fill('');
             await screenshot(page,'native-password-filled');
             await password.fill(alias.password);
-            const shell=page.locator('[data-ach-auth-shell]');
-            const destination=await shell.getAttribute('data-ach-return');
-            await duringRequest(page,req=>req.isNavigationRequest()&&req.method()==='GET'&&req.url()===destination,
-                ()=>form.locator('button[type=submit]').click(),async()=>{
-                    await q(shell,'success').waitFor({state:'visible'});
-                    assert.equal(await q(shell,'success').locator('strong').innerText(),'Sign-in successful.');
-                    assert.equal(await form.count(),0,'Stale native credential form retained');
-                    await screenshot(page,'native-login-success');
-                });
-            await page.locator('.woocommerce-MyAccount-navigation').waitFor();
+            await observeLoginSuccess(page);
+            await form.locator('button[type=submit]').click();
+            const observed=await loginSuccessObservation(page);
+            assert.equal(observed.nativeFormPresent,false,'Stale native credential form retained');
             await page.goto(fixture.profile);
             assert.equal(await page.locator('[name=account_email]').inputValue(),alias.email,'Wrong native account signed in');
         });
