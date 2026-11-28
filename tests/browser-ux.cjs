@@ -405,6 +405,8 @@ async function changeWithPassword(root) {
         });
 
         await probe(browser,'native mobile password alias and accessible in-field visibility',async page=>{
+            const aliasMobile=phone(12);
+            const alias=JSON.parse(command('password-alias-fixture',aliasMobile));
             const url=new URL(fixture.account);url.searchParams.set('ach_accounts_method','password');
             await page.goto(url.href);
             const form=page.locator('form[data-ach-native-method=password]');
@@ -412,8 +414,8 @@ async function changeWithPassword(root) {
             const eye=q(form,'password-visibility');
             assert.equal(await identifier.getAttribute('dir'),'auto');
             assert.equal(await form.locator('.ach-field label').first().textContent(),'Email, username or mobile number');
-            await identifier.fill(phone(1).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]));
-            await password.fill(fixture.password);
+            await identifier.fill(aliasMobile.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]));
+            await password.fill(alias.password);
             await password.evaluate(e=>{e.focus();e.setSelectionRange(3,6);});
             assert.deepEqual(await password.evaluate(e=>[e.selectionStart,e.selectionEnd]),[3,6]);
             await eye.click();
@@ -435,9 +437,11 @@ async function changeWithPassword(root) {
             assert.equal(await password.getAttribute('type'),'password','Keyboard conceal failed');
             await password.fill('');
             await screenshot(page,'native-password-filled');
-            await password.fill(fixture.password);
+            await password.fill(alias.password);
             await form.locator('button[type=submit]').click();
             await page.locator('.woocommerce-MyAccount-navigation').waitFor();
+            await page.goto(fixture.profile);
+            assert.equal(await page.locator('[name=account_email]').inputValue(),alias.email,'Wrong native account signed in');
         });
 
         await probe(browser,'recovery methods follow the configured policies',async page=>{

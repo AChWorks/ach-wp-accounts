@@ -47,6 +47,17 @@ switch($mode){
             'post_content'=>'[ach_wp_accounts] [ach_wp_accounts display="popup"] [ach_wp_accounts]']);
         echo wp_json_encode(['user'=>$id,'login'=>$login,'password'=>$password,'phones'=>array_map($phone,range(1,12)),'shortcode'=>get_permalink($post),
             'account'=>wc_get_page_permalink('myaccount'),'profile'=>wc_get_account_endpoint_url('edit-account')]);break;
+    case 'password-alias-fixture':
+        // Separate from the profile/reset fixture whose password is changed
+        // deliberately by another scenario.
+        $mobile=Mobile::normalize($argv[2]??'');
+        $login='fixture_alias_'.bin2hex(random_bytes(6));
+        $password='fixture-only-mobile-alias-password-123';
+        $email=$login.'@example.invalid';
+        $id=wp_insert_user(['user_login'=>$login,'user_email'=>$email,'user_pass'=>$password,'role'=>'customer']);
+        if (!is_int($id)||$id<=0)throw new RuntimeException('Alias fixture account failed');
+        Identity::bind($id,$mobile,'absent');
+        echo wp_json_encode(compact('id','login','password','email'));break;
     case 'sms':
         $state=$argv[2]??'';
         if(!in_array($state,['accepted','failed','uncertain'],true))throw new RuntimeException('Unknown fixture delivery state');
