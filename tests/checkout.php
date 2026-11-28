@@ -105,6 +105,7 @@ foreach (['۰۹۱۲۱۱۱۱۱۱۹','+98 (912) 111-1119','00989121111119'] as $us
     $status=BrowserApi::status('checkout',$usable);
     assertCheckout($status['phone_usable'] && $status['phone_matches'],'Usable formatted native phone rejected');
 }
+assertCheckout(BrowserApi::status('checkout','')['qualified'],'An empty optional native billing value changed the verified policy');
 foreach (['','invalid','2025550100','+989950123456'] as $unusable) {
     $status=BrowserApi::status('checkout',$unusable);
     assertCheckout(!$status['phone_usable'],'Unusable native phone accepted');

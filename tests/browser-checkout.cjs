@@ -63,6 +63,11 @@ async function paid(page,phone,email,priorUrl,selector='#place_order, .wc-block-
 async function exceptionalPhoneSources(page,fieldSelector,paySelector,valid,kind){
     const root=page.locator(otpRoot),phone=page.locator(fieldSelector),pay=page.locator(paySelector);
     const status=root.locator('[data-ach-status]'),cancel=root.locator('[data-ach-cancel]');
+    let issueCalls=0;
+    const observe=req=>{
+        if(req.url().includes('admin-ajax.php')&&new URLSearchParams(req.postData()||'').get('operation')==='issue')issueCalls++;
+    };
+    page.on('request',observe);
     async function nativeValue(value){
         await phone.fill(value);
         if(kind==='blocks')await page.waitForFunction(value=>{
@@ -70,21 +75,28 @@ async function exceptionalPhoneSources(page,fieldSelector,paySelector,valid,kind
             return window.wp?.data?.select(wc.cartStore)?.getCustomerData()?.billingAddress?.phone===value;
         },value);
     }
-    async function assertRejected(text){
+    async function assertRejected(text, evidence=''){
         await pay.click();
         await status.filter({hasText:text}).waitFor({state:'visible'});
         assert.equal(await status.getAttribute('data-feedback'),'error');
         assert.equal(await root.locator('[data-ach-mobile]').isVisible(),false);
         assert.equal(await root.locator('[data-ach-code]').isVisible(),false);
+        if(evidence)await capture(page,kind+'-'+evidence,root);
         await cancel.click();
     }
     await nativeValue('2025550100');
     await assertRejected('Enter a valid mobile number before payment.');
     await phone.evaluate(e=>e.readOnly=true);
-    await assertRejected('The checkout mobile number cannot be used or changed here.');
+    await assertRejected('The checkout mobile number cannot be used or changed here.','readonly-invalid');
     assert.equal(await phone.inputValue(),'2025550100','Readonly host data was overwritten');
     await phone.evaluate(e=>e.readOnly=false);
     if(kind==='classic'){
+        await phone.evaluate(e=>e.disabled=true);
+        await assertRejected('The checkout mobile number cannot be used or changed here.');
+        await phone.evaluate(e=>e.disabled=false);
+        await phone.evaluate(e=>e.style.display='none');
+        await assertRejected('The checkout mobile number cannot be used or changed here.');
+        await phone.evaluate(e=>e.style.removeProperty('display'));
         await nativeValue('');
         await phone.evaluate(e=>e.readOnly=true);
         await pay.click();
@@ -110,6 +122,9 @@ async function exceptionalPhoneSources(page,fieldSelector,paySelector,valid,kind
     }
     await nativeValue(valid);
     await phone.evaluate(e=>e.readOnly=true);
+    page.off('request',observe);
+    assert.equal(issueCalls,0,'Exceptional source correction or dismissal sent an unnecessary code');
+    console.log('PASS: '+kind+' native phone source validation, contextual fallback or guidance, no silent host overwrite or send');
 }
 async function signIn(page,mobile) {
     await page.locator('[data-ach-mobile]').fill(mobile);

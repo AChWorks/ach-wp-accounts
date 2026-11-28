@@ -344,6 +344,17 @@ ensureAccount(get_userdata($userId)->user_email==='' && get_user_meta($userId,'b
 
 clearLimits();
 $beforeMail=get_userdata($userId)->user_email;
+// Native mail acceptance can be unconfirmed. Keep the pending record and
+// existing email; no external transport is used by this private fixture.
+$uncertainMailCalls=0;
+$uncertainMail=static function()use(&$uncertainMailCalls){++$uncertainMailCalls;return false;};
+add_filter('pre_wp_mail',$uncertainMail,100);
+expectAccountError(fn()=> \ACh\WPAccounts\EmailRecovery::request('uncertain@example.invalid'),'email_send_failed');
+remove_filter('pre_wp_mail',$uncertainMail,100);
+$pendingTable=Schema::table('recovery_emails');
+$uncertainPending=$wpdb->get_row($wpdb->prepare("SELECT new_email FROM $pendingTable WHERE user_id=%d",$userId));
+ensureAccount($uncertainMailCalls===1 && $uncertainPending && $uncertainPending->new_email==='uncertain@example.invalid' &&
+    get_userdata($userId)->user_email===$beforeMail,'Unconfirmed mail lost pending state or changed native email');
 $confirmationToken='';
 $mailFixture=static function ($pre,$args) use (&$confirmationToken) {
     if (preg_match('/ach_confirm_email=([a-f0-9]{64})/',$args['message'],$m)) {

@@ -426,13 +426,18 @@
                     // mobile. Use the same server normalizer as CheckoutGate.
                     // Never overwrite a host-owned noneditable phone or fall
                     // back to an unrelated number while it remains present.
-                    if ((phone || attempt.mobile !== '') && !model.phone_usable) {
+                    if (attempt.mobile !== '' && !model.phone_usable) {
                         finishPayment(false,phone?strings.checkout_mobile_required:strings.checkout_phone_uneditable);
                         phone?.focus();
                         return;
                     }
                     if (model.qualified) {
                         await confirmPayment(needsReconcile);
+                        return;
+                    }
+                    if(phone && attempt.mobile===''){
+                        finishPayment(false,strings.checkout_mobile_required);
+                        phone.focus();
                         return;
                     }
                     reveal();
@@ -849,6 +854,10 @@
                 }
                 field?.focus();
             }
+            if(error.code==='registration_pending'){
+                uncertainCompletion(error.message||strings.completion_uncertain);
+                return;
+            }
             if (error.code === 'existing_account_required' && capabilities().first_link) {
                 mode('recover', { focus: true });
                 announce(error.message, 'error');
@@ -1095,15 +1104,18 @@
         }
         async function load() {
             if (root.dataset.enabled !== '1'||disposed) return;
+            const reviewing=phase==='uncertain'||Boolean(recoveryUncertain);
             get('retry').hidden = true;
             clearSuccess();submit.hidden = false;
-            if(surface!=='login')form.hidden=true;
+            if(surface!=='login'||phase==='uncertain')form.hidden=true;
+            if(phase==='uncertain')desc.hidden=true;
+            if(reviewing)lock(true);
             submit.disabled=true;
             // The embedded shell may be visible before its status arrives.
             // Do not offer a transition which has no initialized model yet.
             const recover=get('recover');
             if(recover)recover.disabled=true;
-            announce('');
+            announce(reviewing?strings.checking:'');
             // Standalone guest document is emitted server-side, noncacheable,
             // and already has effective public method policy. No status
             // round trip is needed before rendering/using its initial form.
@@ -1116,7 +1128,7 @@
                 if(disposed)return;
                 if (model.authenticated) {
                     const native = get('native-link');if(native)native.hidden=true;
-                    if(surface==='login'){form.hidden=true;hideMethods();desc.textContent=strings.signed_in;return;}
+                    if(surface==='login'){form.hidden=true;hideMethods();desc.hidden=false;desc.textContent=strings.signed_in;return;}
                     if(surface==='profile'){profileView(true);return;}
                 } else if (surface !== 'profile') mode(initialPurpose);
                 else if(recoveryUncertain||phase==='uncertain'){
@@ -1129,6 +1141,8 @@
                 announce(uncertaintyMessage||recoveryUncertain?.message||error.message||strings.unavailable,
                     uncertaintyMessage||recoveryUncertain?'warning':'error');
                 get('retry').hidden = false;
+            } finally {
+                if(reviewing)lock(false);
             }
         }
 
