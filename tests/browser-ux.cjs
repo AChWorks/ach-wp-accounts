@@ -21,6 +21,83 @@ async function screenshot(page,name) {
 async function fits(page) {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Horizontal page overflow');
 }
+// Observe the actual success panel in the old document. A held navigation
+// makes Playwright locators wait for the very navigation under test. Store
+// only nonsecret DOM facts in this disposable same-origin browser session;
+// never add a delay to the application's redirect or intercept its outcome.
+async function observeLoginSuccess(page) {
+    await page.evaluate(() => {
+        const key='ach-fixture-login-success';
+        sessionStorage.removeItem(key);
+        const visible=node=>!!(node && node.getClientRects().length && getComputedStyle(node).visibility==='visible');
+        const observer=new MutationObserver(()=>{
+            const success=document.querySelector('[data-ach-success]');
+            if(!visible(success))return;
+            const title=success.querySelector('strong');
+            const snapshot={title:title?.textContent||'',
+                formVisible:visible(document.querySelector('[data-ach-accounts] [data-ach-form]')),
+                methodsVisible:visible(document.querySelector('.ach-auth-methods')),
+                codeCleared:!(document.querySelector('[data-ach-code]')?.value),
+                nativeFormPresent:!!document.querySelector('form[data-ach-native-method=password]')};
+            sessionStorage.setItem(key,JSON.stringify(snapshot));
+            observer.disconnect();
+        });
+        observer.observe(document.body,{childList:true,subtree:true,attributes:true,characterData:true});
+    });
+}
+async function loginSuccessObservation(page) {
+    await page.locator('.woocommerce-MyAccount-navigation').waitFor();
+    const state=await page.evaluate(()=>{
+        const key='ach-fixture-login-success', raw=sessionStorage.getItem(key);
+        sessionStorage.removeItem(key);return raw?JSON.parse(raw):null;
+    });
+    assert.ok(state,'No visible success panel observed before the actual redirect');
+    assert.equal(state.title,'Sign-in successful.');
+    return state;
+}
+// Exercise the real shared form and script with an inert, local response
+// model. These are presentation checks, not authentication/mutation tests.
+// No AJAX request is forwarded and only operation counts are retained.
+async function stateView(page,surface,responses) {
+    const url=base+'/fixture-state-view';
+    const html=command('state-form',surface);
+    await page.route(url,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><body>'+html+'</body></html>'}));
+    await page.goto(url);
+    await page.evaluate(responses=>{
+        window.fixtureStateCalls={};
+        window.fetch=async (_url,options)=>{
+            const operation=options.body.get('operation');
+            const count=(window.fixtureStateCalls[operation]||0)+1;
+            window.fixtureStateCalls[operation]=count;
+            const sequence=responses[operation]||['unavailable'];
+            const response=sequence[Math.min(count-1,sequence.length-1)];
+            if(response==='unavailable')throw new Error('Synthetic response unavailable');
+            return {ok:!response.error,json:async()=>response.error?
+                {success:false,data:{code:response.error,message:'Synthetic unconfirmed outcome'}}:
+                {success:true,data:response}};
+        };
+    },responses);
+    await page.addScriptTag({path:path.join(__dirname,'../assets/accounts.js')});
+    return page.locator('[data-ach-accounts]');
+}
+const presentationCapabilities={mobile_registration:true,first_link:true,email_reset:true,mobile_reset:true,
+    email_enrollment:true,password_enrollment:true};
+const presentationProfile={authenticated:true,native_session:true,qualified:true,recent_proof:true,
+    can_link:true,phone_matches:true,mobile_verified:true,has_mobile:true,managed_account:true,
+    masked_mobile:'+98 912 *** 0100',native_username:'fixture-display',recovery_email:'',
+    capabilities:presentationCapabilities};
+async function visibleInertField(field){
+    const eye=field.locator('..').locator('[data-ach-password-visibility]');
+    await field.fill('presentation-only sample text');
+    await eye.click();
+    assert.equal(await field.getAttribute('type'),'text');
+    return eye;
+}
+async function emptyMaskedField(field,eye){
+    assert.equal(await field.inputValue(),'');
+    assert.equal(await field.getAttribute('type'),'password');
+    assert.equal(await eye.getAttribute('aria-pressed'),'false');
+}
 async function probe(browser,label,fn) {
     const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844}});
     const page=await context.newPage();
@@ -225,7 +302,10 @@ async function changeWithPassword(root) {
             await open.click();
             const nativeLink=dialog.locator('a[data-ach-native-link],a[data-ach-method]').filter({hasText:'Sign in with password'}).first();
             const nativeRequest=req=>new URL(req.url()).searchParams.get('ach_accounts_method')==='password';
-            await duringRequest(page,req=>req.method()==='GET'&&nativeRequest(req),()=>nativeLink.click(),()=>assertPopupBusy(page,dialog));
+            await duringRequest(page,req=>req.method()==='GET'&&nativeRequest(req),()=>nativeLink.click(),async()=>{
+                await assertPopupBusy(page,dialog);
+                await screenshot(page,'popup-method-loading');
+            });
             const form=dialog.locator('form[data-ach-native-method=password]');
             await form.waitFor();
             await form.locator('[name=username]').fill(fixture.login);
@@ -257,7 +337,10 @@ async function changeWithPassword(root) {
             });
             await open.click();
             await q(root,'mobile').fill(phone(9));
-            await duringRequest(page,req=>operation(req)==='issue',()=>q(root,'submit').click(),()=>assertPopupBusy(page,dialog));
+            await duringRequest(page,req=>operation(req)==='issue',()=>q(root,'submit').click(),async()=>{
+                await assertPopupBusy(page,dialog);
+                await screenshot(page,'popup-otp-loading');
+            });
             await q(root,'code').waitFor();
             await q(dialog,'popup-close').click();
             await dialog.waitFor({state:'hidden'});
@@ -340,8 +423,8 @@ async function changeWithPassword(root) {
             // A password reset has its own purpose.
             await q(root,'edit').click();
             await q(root,'reset').click();
-            await dialog.getByText('Reset by mobile',{exact:true}).click();
             await dialog.locator('[data-initial-purpose=password_reset]').waitFor();
+            assert.equal(await dialog.getByText('Reset by email',{exact:true}).isVisible(),true);
             await q(root,'mobile').fill(phone(1));
             await q(root,'submit').click();
             await q(root,'code').waitFor();
@@ -364,7 +447,7 @@ async function changeWithPassword(root) {
                 ()=>q(root,'submit').click(),()=>assertPopupBusy(page,dialog));
             await q(root,'success').waitFor();
             assert.equal(issues,2);
-            assert.match(await q(root,'success-message').innerText(),/password was reset/);
+            assert.match(await q(root,'success-title').innerText(),/password was reset/);
         });
 
         await probe(browser,'delivery failure and explicit resend preserve the mobile entry',async page=>{
@@ -374,7 +457,11 @@ async function changeWithPassword(root) {
                 const root=page.locator('[data-ach-accounts]');
                 await q(root,'mobile').fill(phone(5));
                 await q(root,'submit').click();
-                await q(root,'description').filter({hasText:'The code could not be sent'}).waitFor();
+                await q(root,'status').filter({hasText:'The code could not be sent'}).waitFor();
+                assert.equal(await q(root,'status').getAttribute('data-feedback'),'error');
+                assert.equal(await q(root,'status').getAttribute('data-error'),'1');
+                assert.equal(await q(root,'description').isVisible(),false);
+                assert.equal(await q(root,'current').isVisible(),true);
                 assert.equal(await q(root,'code').isVisible(),false);
                 await screenshot(page,'delivery-failed');
                 command('sms','accepted');
@@ -395,13 +482,294 @@ async function changeWithPassword(root) {
                 await q(root,'mobile').fill(phone(6));
                 await q(root,'submit').click();
                 await q(root,'status').filter({hasText:'The message may have been sent'}).waitFor();
+                assert.equal(await q(root,'status').getAttribute('data-feedback'),'warning');
+                assert.equal(await q(root,'status').getAttribute('data-error'),'0');
+                assert.equal(await q(root,'description').isVisible(),false);
                 await q(root,'code').waitFor({state:'visible'});
                 await screenshot(page,'delivery-uncertain');
                 await q(root,'status').filter({hasText:'The code has expired'}).waitFor({timeout:30000});
+                assert.equal(await q(root,'status').getAttribute('data-feedback'),'error');
                 assert.equal(await q(root,'submit').isDisabled(),true);
                 assert.equal(await q(root,'resend').isEnabled(),true);
                 await screenshot(page,'delivery-expired');
             } finally { command('sms','accepted'); }
+        });
+
+        await probe(browser,'invalid phone, lost issue response, exact retry and OTP success feedback',async page=>{
+            await page.goto(fixture.account);
+            const root=page.locator('[data-ach-accounts]');
+            await q(root,'mobile').fill('invalid');
+            await q(root,'submit').click();
+            await q(root,'status').filter({hasText:/mobile/i}).waitFor();
+            assert.equal(await q(root,'status').getAttribute('data-feedback'),'error');
+            await screenshot(page,'invalid-mobile');
+            await q(root,'mobile').fill(phone(10));
+            let lost=false;
+            const handler=async route=>{
+                if(!lost&&new URLSearchParams(route.request().postData()||'').get('operation')==='issue'){
+                    lost=true;
+                    const response=await route.fetch();
+                    assert.equal(response.ok(),true);
+                    await route.abort('failed');
+                }else await route.continue();
+            };
+            await page.route('**/admin-ajax.php',handler);
+            await q(root,'submit').click();
+            await q(root,'status').filter({hasText:'The request result is uncertain.'}).waitFor();
+            assert.equal(await q(root,'status').getAttribute('data-feedback'),'warning');
+            assert.equal(await q(root,'submit').innerText(),'Retry request');
+            assert.equal(await q(root,'mobile').inputValue(),phone(10));
+            assert.equal(await q(root,'mobile').evaluate(e=>e.readOnly),true);
+            await screenshot(page,'issue-response-lost');
+            await page.unroute('**/admin-ajax.php',handler);
+            const record=fs.readFileSync(path.join(dir,'browser-otp.json'),'utf8');
+            await q(root,'submit').click();
+            await q(root,'code').waitFor();
+            assert.equal(fs.readFileSync(path.join(dir,'browser-otp.json'),'utf8'),record,'Exact issue retry generated another code');
+            await q(root,'code').fill(JSON.parse(record).code);
+            await observeLoginSuccess(page);
+            await q(root,'submit').click();
+            const observed=await loginSuccessObservation(page);
+            assert.equal(observed.formVisible,false);
+            assert.equal(observed.methodsVisible,false);
+            assert.equal(observed.codeCleared,true);
+        });
+
+        await probe(browser,'profile first binding needs no repeated password; established replacement needs existing proof',async page=>{
+            const account=JSON.parse(command('unbound-profile-fixture'));
+            const passwordUrl=new URL(fixture.account);passwordUrl.searchParams.set('ach_accounts_method','password');
+            async function openProfile(){
+                await page.goto(passwordUrl.href);
+                const form=page.locator('form[data-ach-native-method=password]');
+                await form.locator('[name=username]').fill(account.login);
+                await form.locator('[name=password]').fill(account.password);
+                await form.locator('button[type=submit]').click();
+                await page.locator('.woocommerce-MyAccount-navigation').waitFor();
+                await page.goto(fixture.profile);
+                return page.locator('[data-surface=profile]');
+            }
+            async function completeCode(root,number){
+                await q(root,'code').waitFor();
+                const record=JSON.parse(fs.readFileSync(path.join(dir,'browser-otp.json'),'utf8'));
+                assert.ok([number,'+98'+number.slice(1)].includes(record.mobile),'Wrong synthetic mobile proof destination');
+                await q(root,'code').fill(record.code);
+                await q(root,'submit').click();
+            }
+            let root=await openProfile();
+            await q(root,'verify-profile').click();
+            assert.equal(await q(root,'password').isVisible(),false);
+            await q(root,'mobile').fill(phone(11));
+            await screenshot(page,'profile-first-bind');
+            await q(root,'submit').click();
+            await completeCode(root,phone(11));
+            await q(root,'success').waitFor();
+            assert.equal(await q(root,'success-title').innerText(),'Mobile number verified.');
+            await screenshot(page,'profile-first-bind-success');
+            await page.context().clearCookies();
+            root=await openProfile();
+            await q(root,'change').click();
+            assert.equal(await q(root,'mobile').isVisible(),false,'Replacement should first verify the existing number');
+            assert.equal(await q(root,'password').isVisible(),false,'Default replacement should use existing mobile proof');
+            await q(root,'submit').click();
+            await completeCode(root,phone(11));
+            await q(root,'mobile').waitFor({state:'visible'});
+            assert.equal(await q(root,'password').isVisible(),false);
+            await q(root,'mobile').fill(phone(13));
+            await screenshot(page,'profile-replacement-after-proof');
+            await q(root,'submit').click();
+            await completeCode(root,phone(13));
+            await q(root,'success').waitFor();
+            await q(root,'success-profile').click();
+            await q(root,'change').waitFor();
+            assert.ok((await q(root,'current').innerText()).includes(phone(13).slice(-4)));
+        });
+
+        await probe(browser,'presentation-only unknown start clears and masks sensitive input without issuing',async page=>{
+            const guest={authenticated:false,registration_allowed:true,capabilities:presentationCapabilities};
+            const root=await stateView(page,'login',{status:[guest],start:['unavailable']});
+            await q(root,'recover').click();
+            await q(root,'mobile').fill('09120000100');
+            await q(root,'login').fill('fixture-display');
+            const field=q(root,'password'),eye=await visibleInertField(field);
+            await q(root,'submit').click();
+            await q(root,'status').filter({hasText:'The request result is uncertain.'}).waitFor();
+            await emptyMaskedField(field,eye);
+            assert.equal(await q(root,'status').getAttribute('data-feedback'),'warning');
+            assert.equal(await q(root,'mobile').inputValue(),'09120000100');
+            assert.equal(await q(root,'login').inputValue(),'fixture-display');
+            assert.equal(await page.evaluate(()=>window.fixtureStateCalls.issue||0),0);
+        });
+
+        for(const response of ['unavailable',{error:'password_update_failed'}]){
+            await probe(browser,'presentation-only unknown password enrollment '+JSON.stringify(response),async page=>{
+                const root=await stateView(page,'profile',{status:[presentationProfile],recovery_password:[response]});
+                await q(root,'recovery').locator('summary').click();
+                const first=q(root,'new-password'),second=q(root,'confirm-password');
+                const firstEye=await visibleInertField(first),secondEye=await visibleInertField(second);
+                const button=q(root,'recovery-password').locator('button[type=submit]');
+                await button.click();
+                await q(root,'recovery-status').filter({hasText:'The password change could not be confirmed'}).waitFor();
+                assert.equal(await q(root,'recovery-status').getAttribute('data-feedback'),'warning');
+                await emptyMaskedField(first,firstEye);await emptyMaskedField(second,secondEye);
+                assert.equal(await button.isDisabled(),true);
+                await q(root,'retry').click();
+                await page.waitForFunction(()=>!document.querySelector('[data-ach-recovery-password] button[type=submit]').disabled);
+                assert.equal(await page.evaluate(()=>window.fixtureStateCalls.recovery_password),1);
+            });
+        }
+
+        for(const response of ['unavailable',{error:'email_send_failed'}]){
+            await probe(browser,'presentation-only unconfirmed email '+JSON.stringify(response),async page=>{
+                const root=await stateView(page,'profile',{status:[presentationProfile],recovery_email:[response]});
+                await q(root,'recovery').locator('summary').click();
+                const email=q(root,'email'),button=q(root,'recovery-email').locator('button[type=submit]');
+                await email.fill('presentation@example.invalid');
+                await button.click();
+                await q(root,'recovery-status').filter({hasText:'Delivery could not be confirmed'}).waitFor();
+                assert.equal(await q(root,'recovery-status').getAttribute('data-feedback'),'warning');
+                assert.equal(await button.isDisabled(),true);
+                await q(root,'retry').click();
+                await page.waitForFunction(()=>!document.querySelector('[data-ach-recovery-email] button[type=submit]').disabled);
+                assert.equal(await email.inputValue(),'presentation@example.invalid');
+                assert.equal(await page.evaluate(()=>window.fixtureStateCalls.recovery_email),1);
+            });
+        }
+
+        for(const observed of ['unavailable','old','recent']){
+            await probe(browser,'presentation-only step-up reconciliation '+observed,async page=>{
+                const old={...presentationProfile,recent_proof:false,can_link:false};
+                const next=observed==='recent'?presentationProfile:observed==='old'?old:'unavailable';
+                const root=await stateView(page,'profile',{
+                    status:[old,next],start:[{ticket:'inert-fixture-ticket',masked_mobile:old.masked_mobile}],
+                    issue:[{state:'accepted',expires_in:60,retry_after:2}],complete:['unavailable']
+                });
+                await q(root,'change').click();
+                await q(root,'submit').click();
+                await q(root,'code').waitFor();
+                await q(root,'code').fill('000000');
+                await q(root,'submit').click();
+                if(observed==='recent'){
+                    await q(root,'mobile').waitFor({state:'visible'});
+                    assert.equal(await q(root,'password').isVisible(),false);
+                }else{
+                    await q(root,'status').filter({hasText:'The verification result could not be confirmed'}).waitFor();
+                    assert.equal(await q(root,'form').isVisible(),false);
+                    assert.equal(await q(root,'success').isVisible(),false);
+                    assert.equal(await q(root,'status').getAttribute('data-feedback'),'warning');
+                }
+                assert.equal(await q(root,'code').inputValue(),'');
+                assert.equal(await page.evaluate(()=>window.fixtureStateCalls.complete),1);
+                assert.equal(await page.evaluate(()=>window.fixtureStateCalls.issue),1);
+            });
+        }
+
+        for(const initial of [true,false]){
+            for(const unavailable of [false,true]){
+                const label=(initial?'initial binding':'replacement')+(unavailable?' unavailable then current status':' current status');
+                await probe(browser,'presentation-only uncertain profile cancellation '+label,async page=>{
+                    const old=initial?{...presentationProfile,has_mobile:false,mobile_verified:false,
+                        qualified:false,recent_proof:false,masked_mobile:''}:
+                        {...presentationProfile,recent_proof:false,can_link:false};
+                    const observed={...presentationProfile,masked_mobile:'+98 912 *** 0200'};
+                    const responses=[old,'unavailable',...(unavailable?['unavailable']:[]),observed];
+                    const root=await stateView(page,'profile',{
+                        status:responses,
+                        start:[{ticket:'inert-fixture-ticket',masked_mobile:observed.masked_mobile}],
+                        issue:[{state:'accepted',expires_in:60,retry_after:2}],complete:['unavailable']
+                    });
+                    let eye;
+                    const field=q(root,'password');
+                    if(initial)await q(root,'verify-profile').click();
+                    else{
+                        await q(root,'change').click();
+                        await q(root,'password-change').click();
+                        eye=await visibleInertField(field);
+                    }
+                    await q(root,'mobile').fill('09120000200');
+                    await q(root,'submit').click();
+                    await q(root,'code').waitFor();
+                    await q(root,'code').fill('000000');
+                    await q(root,'submit').click();
+                    const status=q(root,'status'),cancel=q(root,'cancel-profile'),retry=q(root,'retry');
+                    const assertUnresolved=async()=>{
+                        await status.filter({hasText:'The verification result could not be confirmed'}).waitFor();
+                        assert.equal(await status.getAttribute('data-feedback'),'warning');
+                        for(const name of ['current','description','form','change','verify-profile','recovery','enroll','success']){
+                            assert.equal(await q(root,name).isVisible(),false,'Unresolved profile exposed '+name);
+                        }
+                        assert.equal(await retry.isVisible(),true);
+                        assert.equal(await retry.isEnabled(),true);
+                        assert.equal(await retry.evaluate(e=>e===document.activeElement),true);
+                    };
+                    await assertUnresolved();
+                    await cancel.click();
+                    // Await the read-only status refresh and settled UI.
+                    await page.waitForFunction(()=>window.fixtureStateCalls.status===3&&
+                        document.querySelector('[data-ach-accounts]').dataset.achBusy==='0');
+                    if(unavailable){
+                        await assertUnresolved();
+                        await retry.click();
+                        await page.waitForFunction(()=>window.fixtureStateCalls.status===4&&
+                            document.querySelector('[data-ach-accounts]').dataset.achBusy==='0');
+                    }
+                    await q(root,'current').waitFor({state:'visible'});
+                    assert.equal(await q(root,'current').locator('bdi').textContent(),observed.masked_mobile);
+                    assert.equal(await q(root,'identity-icon').getAttribute('data-verified'),'1');
+                    assert.equal(await q(root,'change').isVisible(),true);
+                    assert.equal(await status.textContent(),'');
+                    assert.equal(await retry.isVisible(),false);
+                    assert.equal(await cancel.isVisible(),false);
+                    if(!unavailable)assert.equal(await q(root,'change').evaluate(e=>e===document.activeElement),true);
+                    assert.equal(await q(root,'code').inputValue(),'');
+                    assert.equal(await field.inputValue(),'');
+                    assert.equal(await field.getAttribute('type'),'password');
+                    if(eye)await emptyMaskedField(field,eye);
+                    assert.deepEqual(await page.evaluate(()=>window.fixtureStateCalls),
+                        {status:unavailable?4:3,start:1,issue:1,complete:1});
+                });
+            }
+        }
+
+        await probe(browser,'native mobile password alias and accessible in-field visibility',async page=>{
+            const aliasMobile=phone(12);
+            const alias=JSON.parse(command('password-alias-fixture',aliasMobile));
+            const url=new URL(fixture.account);url.searchParams.set('ach_accounts_method','password');
+            await page.goto(url.href);
+            const form=page.locator('form[data-ach-native-method=password]');
+            const identifier=form.locator('[name=username]'),password=form.locator('[name=password]');
+            const eye=q(form,'password-visibility');
+            assert.equal(await identifier.getAttribute('dir'),'auto');
+            assert.equal(await form.locator('.ach-field label').first().textContent(),'Email, username or mobile number');
+            await identifier.fill(aliasMobile.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]));
+            await password.fill(alias.password);
+            await password.evaluate(e=>{e.focus();e.setSelectionRange(3,6);});
+            assert.deepEqual(await password.evaluate(e=>[e.selectionStart,e.selectionEnd]),[3,6]);
+            await eye.click();
+            assert.equal(await eye.getAttribute('aria-pressed'),'true');
+            assert.equal(await eye.getAttribute('aria-label'),'Hide password');
+            assert.equal(await password.getAttribute('type'),'text');
+            await page.waitForFunction(()=> {
+                const input=document.querySelector('form[data-ach-native-method=password] [autocomplete=current-password]');
+                return input?.selectionStart===3 && input.selectionEnd===6;
+            });
+            assert.deepEqual(await password.evaluate(e=>[e.selectionStart,e.selectionEnd]),[3,6]);
+            await eye.click();
+            assert.equal(await eye.getAttribute('aria-label'),'Show password');
+            await eye.focus();
+            await eye.press('Enter');
+            assert.equal(await password.getAttribute('type'),'text','Keyboard reveal failed');
+            assert.equal(await eye.evaluate(e=>e===document.activeElement),true,'Keyboard focus lost');
+            await eye.press('Space');
+            assert.equal(await password.getAttribute('type'),'password','Keyboard conceal failed');
+            await password.fill('');
+            await screenshot(page,'native-password-filled');
+            await password.fill(alias.password);
+            await observeLoginSuccess(page);
+            await form.locator('button[type=submit]').click();
+            const observed=await loginSuccessObservation(page);
+            assert.equal(observed.nativeFormPresent,false,'Stale native credential form retained');
+            await page.goto(fixture.profile);
+            assert.equal(await page.locator('[name=account_email]').inputValue(),alias.email,'Wrong native account signed in');
         });
 
         await probe(browser,'recovery methods follow the configured policies',async page=>{
@@ -424,6 +792,51 @@ async function changeWithPassword(root) {
             } finally { command('policy','restore'); }
         });
 
+        await probe(browser,'admin native and effective registration state groups reflow in both directions',async page=>{
+            command('registration-summary','mixed');
+            try {
+                await page.goto(base+'/wp-login.php?redirect_to='+encodeURIComponent(base+'/wp-admin/'));
+                await page.locator('#user_login').fill('fixture_admin');
+                await page.locator('#user_pass').fill('fixture-only-admin-password-123');
+                await page.locator('#wp-submit').click();
+                await page.waitForURL(/wp-admin/);
+                for(const locale of (process.env.ACH_TEST_PERSIAN==='1'?['','fa_IR']:[''])){
+                    command('locale',locale);
+                    for(const width of [1280,768,390,320]){
+                        await page.setViewportSize({width,height:900});
+                        await page.goto(base+'/wp-admin/admin.php?page=ach-wp-accounts');
+                        const summary=page.locator('[data-ach-registration-status]');
+                        await summary.waitFor({state:'visible'});
+                        const groups=summary.locator('[data-ach-registration-group]');
+                        assert.equal(await groups.count(),2);
+                        assert.deepEqual(await groups.nth(0).locator('dd').evaluateAll(a=>a.map(e=>e.dataset.state)),['disabled','enabled','enabled']);
+                        assert.deepEqual(await groups.nth(1).locator('dd').evaluateAll(a=>a.map(e=>e.dataset.state)),['disabled','enabled','enabled','disabled']);
+                        const layout=await summary.evaluate(e=>{
+                            const groups=[...e.querySelectorAll('[data-ach-registration-group]')];
+                            return {direction:getComputedStyle(e).direction,
+                                fits:e.scrollWidth<=e.clientWidth+1 && groups.every(g=>g.scrollWidth<=g.clientWidth+1),
+                                sideBySide:Math.abs(groups[0].getBoundingClientRect().top-groups[1].getBoundingClientRect().top)<2,
+                                pairs:[...e.querySelectorAll('dl > div')].every(row=>{
+                                    const [dt,dd]=row.children,a=dt.getBoundingClientRect(),b=dd.getBoundingClientRect();
+                                    return Math.abs(a.top-b.top)<2 && (a.right<=b.left+1 || b.right<=a.left+1);
+                                })};
+                        });
+                        assert.equal(layout.direction,locale?'rtl':'ltr');
+                        assert.ok(layout.fits&&layout.pairs,'Registration state row overflow or label/state overlap');
+                        if(width===1280)assert.ok(layout.sideBySide,'Desktop groups should be adjacent');
+                        if(width<=390)assert.ok(!layout.sideBySide,'Mobile groups should stack');
+                        if(process.env.ACH_UI_EVIDENCE_DIR&&[1280,390,320].includes(width)){
+                            fs.mkdirSync(process.env.ACH_UI_EVIDENCE_DIR,{recursive:true});
+                            await summary.screenshot({path:path.join(process.env.ACH_UI_EVIDENCE_DIR,'registration-'+(locale?'rtl':'ltr')+'-'+width+'.jpg'),type:'jpeg',quality:75});
+                        }
+                    }
+                }
+            } finally {
+                command('locale','');
+                command('registration-summary','restore');
+            }
+        });
+
         if(process.env.ACH_TEST_PERSIAN==='1'){
             command('locale','fa_IR');
             try {
@@ -434,6 +847,8 @@ async function changeWithPassword(root) {
                         await page.locator('[data-ach-mobile]').waitFor();
                         assert.equal(await page.locator('html').getAttribute('dir'),'rtl');
                         assert.equal(await page.locator('[data-ach-mobile]').getAttribute('dir'),'ltr');
+                        assert.equal(await page.locator('[data-ach-mobile]').evaluate(e=>getComputedStyle(e).textAlign),'left');
+                        assert.equal(await page.locator('.ach-field[data-ach-field-role=mobile] label').evaluate(e=>getComputedStyle(e).direction),'rtl');
                         await fits(page);
                         await screenshot(page,'rtl-'+width);
                     }

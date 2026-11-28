@@ -50,6 +50,35 @@
     display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); gap: 8px; margin-block: 8px;
 }
 .ach-accounts-admin .ach-admin-metadata dd { margin: 0; text-align: end; }
+/* Related read-only registration states, not a page-width key/value gap. */
+.ach-accounts-admin .ach-admin-registration {
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr));
+    align-items:start; gap:16px; margin-block:16px;
+}
+.ach-accounts-admin .ach-admin-registration-group {
+    min-inline-size:0; border:1px solid #dcdcde; border-radius:6px;
+    padding:12px 14px;
+}
+.ach-accounts-admin .ach-admin-registration-group h3 {
+    font-size:13px; line-height:1.5; margin:0 0 8px;
+}
+.ach-accounts-admin .ach-admin-registration-group dl { margin:0; }
+.ach-accounts-admin .ach-admin-registration-group dl > div {
+    display:grid; grid-template-columns:minmax(0,1fr) max-content;
+    align-items:start; column-gap:12px; padding-block:9px;
+    border-block-start:1px solid #f0f0f1;
+}
+.ach-accounts-admin .ach-admin-registration-group dt,
+.ach-accounts-admin .ach-admin-registration-group dd {
+    font-size:13px; line-height:1.55; margin:0; text-align:start;
+    overflow-wrap:anywhere; min-inline-size:0;
+}
+.ach-accounts-admin .ach-admin-registration-group dd { color:#50575e; font-weight:600; }
+.ach-accounts-admin .ach-admin-registration-group dd[data-state="enabled"] { color:#006b3c; }
+@media(max-width:400px) {
+    .ach-accounts-admin .ach-admin-registration-group { padding-inline:10px; }
+    .ach-accounts-admin .ach-admin-registration-group dl > div { column-gap:8px; }
+}
 .ach-accounts-admin .ach-admin-receipt { border-inline-start: 3px solid #72aee6; background: #f6f7f7; padding: 12px; margin-block-start: 12px; }
 .ach-accounts-admin .ach-admin-filter { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-block: 12px; }
 .ach-accounts-admin .ach-admin-filter .ach-admin-field { margin: 0; flex: 1 1 9rem; }
@@ -77,7 +106,7 @@
     max-inline-size: 28rem; margin-block: 16px; padding: 20px;
     border: 1px solid #dcdcde; border-radius: 12px;
 }
-.ach-accounts-admin .ach-admin-preview input {
+.ach-accounts-admin .ach-admin-preview:not([data-ach-style-preview]) input {
     box-sizing: border-box; display: block; inline-size: 100%;
     margin-block: 6px 12px; min-block-size: 40px;
 }
@@ -94,12 +123,15 @@
 .ach-accounts-admin .ach-admin-preview-card {
     max-inline-size:28rem; margin-inline:auto; padding:16px;
     background:#fff; color:#182330; border:1px solid #dcdcde;
-    border-radius:var(--ach-preview-radius,12px); font:inherit;
+    border-radius:var(--ach-radius,12px); font:inherit;
 }
 .ach-accounts-admin [data-context="embedded"] .ach-admin-preview-card { background:transparent; }
 .ach-accounts-admin .ach-admin-preview-brand { text-align:center; margin-block-end:16px; font-weight:600; }
 .ach-accounts-admin .ach-admin-preview-brand img { max-inline-size:100%; max-block-size:64px; object-fit:contain; }
 .ach-accounts-admin [data-context="embedded"] .ach-admin-preview-brand { display:none; }
-.ach-accounts-admin [data-ach-style-preview] input,
-.ach-accounts-admin [data-ach-style-preview] [data-ach-preview-primary] { border-radius:var(--ach-preview-radius,8px); font:inherit; }
+.ach-accounts-admin [data-ach-style-preview] [data-ach-preview-primary] { border-radius:var(--ach-radius,.5rem); font:inherit; }
 .ach-accounts-admin [data-ach-style-preview] [data-ach-preview-primary] { background:#135e96; }
+
+.ach-accounts-admin .ach-preview-content { border:0; margin:0; padding:0; inline-size:100%; font:inherit; }
+.ach-accounts-admin [data-context="standalone"] .ach-preview-content h2 { text-align:center; }
+.ach-accounts-admin .ach-preview-content [data-ach-preview-primary] { opacity:1; }

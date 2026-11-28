@@ -268,6 +268,9 @@ msgstr "مشتریان باید پیش از پرداخت، صرف‌نظر از 
 msgid "Default message"
 msgstr "پیام پیش‌فرض"
 
+msgid "Delivery could not be confirmed. Check your inbox and review your account before requesting another link."
+msgstr "ارسال ایمیل تأیید نشده است. پیش از درخواست لینک جدید، صندوق ایمیل و وضعیت حساب خود را بررسی کنید."
+
 msgid "Delivery may have occurred. Do not automatically send another message."
 msgstr "ممکن است پیامک ارسال شده باشد. پیام دیگری به‌صورت خودکار ارسال نکنید."
 
@@ -304,6 +307,9 @@ msgstr "مدت عملیات (میلی‌ثانیه)"
 msgid "Edit number"
 msgstr "ویرایش شماره"
 
+msgid "Effective email registration"
+msgstr "وضعیت مؤثر ثبت‌نام با ایمیل"
+
 msgid "Email address"
 msgstr "آدرس ایمیل"
 
@@ -318,6 +324,9 @@ msgstr "ثبت‌نام با ایمیل"
 
 msgid "Email registration requiring a native password setup link is unavailable while email password reset is disabled."
 msgstr "ثبت‌نام ایمیلی که به پیوند تعیین رمز بومی نیاز دارد، هنگام غیرفعال بودن بازیابی رمز با ایمیل در دسترس نیست."
+
+msgid "Email, username or mobile number"
+msgstr "ایمیل، نام کاربری یا شماره موبایل"
 
 msgid "Embedded"
 msgstr "درون صفحه"
@@ -399,6 +408,9 @@ msgstr "عمومی"
 
 msgid "Get verification code"
 msgstr "دریافت کد تأیید"
+
+msgid "Hide password"
+msgstr "پنهان کردن رمز عبور"
 
 msgid "History unavailable"
 msgstr "تاریخچه در دسترس نیست"
@@ -543,6 +555,9 @@ msgstr "حساب کاربری"
 
 msgid "Native account recovery evidence was retained to preserve access."
 msgstr "اطلاعات لازم برای بازیابی بومی حساب جهت حفظ دسترسی نگه داشته شد."
+
+msgid "Native registration settings"
+msgstr "تنظیمات بومی ثبت‌نام"
 
 msgid "Native site registration"
 msgstr "ثبت‌نام بومی سایت"
@@ -811,6 +826,9 @@ msgstr "تلاش مجدد"
 msgid "Return to account details"
 msgstr "بازگشت به جزئیات حساب"
 
+msgid "Review account status"
+msgstr "بررسی وضعیت حساب"
+
 msgid "SMS"
 msgstr "پیامک"
 
@@ -931,6 +949,9 @@ msgstr "ورود و بازیابی"
 msgid "Sign-in and registration"
 msgstr "ورود و ثبت‌نام"
 
+msgid "Sign-in successful."
+msgstr "ورود موفق بود."
+
 msgid "Site logo"
 msgstr "لوگوی سایت"
 
@@ -979,6 +1000,9 @@ msgstr "آزمایش‌ها از تنظیمات ذخیره‌شده ارائه�
 msgid "The account operation could not be completed."
 msgstr "عملیات حساب کامل نشد."
 
+msgid "The checkout mobile number cannot be used or changed here. Update it using the checkout address controls or contact support before paying."
+msgstr "شماره موبایل سفارش در این بخش قابل استفاده یا ویرایش نیست. پیش از پرداخت، آن را از بخش اطلاعات آدرس اصلاح کنید یا با پشتیبانی تماس بگیرید."
+
 msgid "The code could not be sent. Please try again."
 msgstr "ارسال کد انجام نشد. دوباره تلاش کنید."
 
@@ -1012,6 +1036,9 @@ msgstr "نتیجه عملیات قابل تأیید نبود. قبل از تکر
 msgid "The order mobile was updated. Review the order and select Pay again."
 msgstr "شماره موبایل سفارش تغییر کرد. سفارش را بررسی کنید و دوباره پرداخت را انتخاب کنید."
 
+msgid "The password change could not be confirmed. Try signing in with the new password or review your account before trying again."
+msgstr "نتیجه تغییر رمز عبور مشخص نیست. پیش از تلاش دوباره، ورود با رمز جدید یا بررسی وضعیت حساب را امتحان کنید."
+
 msgid "The password change result is uncertain. Try signing in with the new password or restart recovery."
 msgstr "نتیجه تعیین رمز مشخص نیست. با رمز جدید ورود را امتحان کنید یا دوباره مسیر بازیابی را آغاز کنید."
 
@@ -1039,6 +1066,12 @@ msgstr "درخواست نامعتبر است. دوباره شروع کنید."
 msgid "The request result is uncertain. Continue to check your account before trying again."
 msgstr "نتیجه درخواست مشخص نیست. پیش از تلاش مجدد، وضعیت حساب را بررسی کنید."
 
+msgid "The request result is uncertain. Enter your credentials again if needed and start again."
+msgstr "نتیجه درخواست مشخص نیست. در صورت نیاز اطلاعات ورود را دوباره وارد کنید و از نو شروع کنید."
+
+msgid "The request result is uncertain. Retry the same request before requesting a new code."
+msgstr "نتیجه درخواست مشخص نیست. پیش از درخواست کد جدید، همان درخواست را دوباره بررسی کنید."
+
 msgid "The requested account operation could not be completed. Check the error code and field."
 msgstr "عملیات درخواستی کامل نشد. کد خطا و فیلد مربوط را بررسی کنید."
 
@@ -1050,6 +1083,9 @@ msgstr "روش‌های انتخاب‌شده تابع تنظیمات ثبت‌�
 
 msgid "The update package is not a recognized release."
 msgstr "بسته به‌روزرسانی یک نسخه انتشار معتبر نیست."
+
+msgid "The verification result could not be confirmed. Review your account or return to checkout before trying again."
+msgstr "نتیجه تأیید مشخص نیست. پیش از تلاش دوباره، وضعیت حساب را بررسی کنید یا به صفحه خرید بازگردید."
 
 msgid "This account method is unavailable."
 msgstr "این روش دسترسی به حساب در دسترس نیست."
@@ -1143,6 +1179,9 @@ msgstr "نام کاربری"
 
 msgid "Username for native sign-in:"
 msgstr "نام کاربری برای ورود با رمز عبور:"
+
+msgid "Username or mobile number"
+msgstr "نام کاربری یا شماره موبایل"
 
 msgid "Valid"
 msgstr "معتبر"

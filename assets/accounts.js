@@ -9,11 +9,84 @@
         }
     }
 
+    async function accountRequest(endpoint, context, strings, operation, values = {}) {
+        const url = local(endpoint);
+        if (!url) throw new RequestError('invalid_context', strings.unavailable);
+        const data = new URLSearchParams({ action: 'ach_wp_accounts', operation, context, ...values });
+        let response;
+        let result;
+        try {
+            response = await fetch(url, {
+                method: 'POST',
+                credentials: 'same-origin',
+                cache: 'no-store',
+                redirect: 'error',
+                headers: { 'X-ACh-Accounts': '1', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+                body: data,
+            });
+            result = await response.json();
+        } catch (_) {
+            throw new RequestError('network', strings.network);
+        }
+        if (!result || typeof result !== 'object' || typeof result.success !== 'boolean' ||
+            !result.data || typeof result.data !== 'object') {
+            throw new RequestError('network', strings.network);
+        }
+        if (!response.ok || result.success !== true) {
+            if (typeof result.data.code !== 'string') throw new RequestError('network', strings.network);
+            throw new RequestError(result.data.code, result.data.message || strings.unavailable);
+        }
+        return result.data;
+    }
+
+    // An untyped transport/storage failure can occur after a mutation. Only
+    // operation-specific evidence can establish the actual outcome.
+    function uncertainResult(error) {
+        return ['network','storage_unavailable','authentication_unavailable','request_failed',
+            'email_send_failed','password_update_failed'].includes(error.code);
+    }
+
+    // A shared presentation contract: uncertainty is not a definite failure,
+    // and an accepted request is not proof of its final outcome.
+    function setFeedback(node, message, state = 'neutral') {
+        node.dataset.feedback = state;
+        node.dataset.error = state === 'error' ? '1' : '0';
+        if (node.textContent !== message) node.textContent = message;
+    }
+
+    function setPasswordVisibility(input, visibility, show) {
+        const start = input.selectionStart, end = input.selectionEnd, direction = input.selectionDirection;
+        const type = show ? 'text' : 'password';
+        const changed = input.type !== type;
+        const length = input.value.length;
+        input.type = type;
+        if (start !== null && end !== null) {
+            input.setSelectionRange(start, end, direction || 'none');
+            // Chromium can reset a focused password selection on the next
+            // rendering frame after a type change. Restore only that reset,
+            // without moving focus or retaining the credential in a closure.
+            if (changed && (start !== 0 || end !== 0) && document.activeElement === input) {
+                requestAnimationFrame(() => {
+                    if (document.activeElement === input && input.type === type &&
+                        input.value.length === length && input.selectionStart === 0 && input.selectionEnd === 0) {
+                        input.setSelectionRange(start, end, direction || 'none');
+                    }
+                });
+            }
+        }
+        if (visibility) {
+            visibility.setAttribute('aria-pressed', String(show));
+            const label = show ? visibility.dataset.achHideLabel : visibility.dataset.achShowLabel;
+            if (label) visibility.setAttribute('aria-label', label);
+        }
+    }
     function clearPasswordInput(input, visibility) {
         if (!input) return;
         input.value = '';
-        input.type = 'password';
-        visibility?.setAttribute('aria-pressed', 'false');
+        setPasswordVisibility(input, visibility || input.closest('.ach-field')?.querySelector('[data-ach-password-visibility]'), false);
+    }
+    function prepareVisibility(container) {
+        container.querySelectorAll('[data-ach-password-visibility]').forEach(button => { button.hidden = false; });
     }
     const controllers = new WeakMap();
     function initialize(root) {
@@ -40,6 +113,9 @@
         let ticket = '';
         let proof = '';
         let profileIntent = '';
+        let flowMobile = '';
+        let recoveryUncertain = null;
+        let uncertaintyMessage = '';
         let disposed = false;
         let masked = '';
         let busy = false;
@@ -70,11 +146,17 @@
             return wc && data ? { wc, data, cart: data.select(wc.cartStore),
                 payment: data.select(wc.paymentStore), checkout: data.select(wc.checkoutStore) } : null;
         }
+        function billingField() {
+            if (kind==='order-pay') return null;
+            const input=kind==='blocks'?document.querySelector('#billing-phone'):
+                classicForm()?.querySelector('[name="billing_phone"]');
+            return input instanceof HTMLInputElement && !input.matches(':disabled') && !input.readOnly &&
+                input.type!=='hidden' && input.getClientRects().length>0 && getComputedStyle(input).visibility==='visible' ? input : null;
+        }
         function billingMobile() {
             if (kind === 'order-pay') return '';
             if (kind === 'blocks') {
-                return stores()?.cart?.getCustomerData()?.billingAddress?.phone ||
-                    document.querySelector('#billing-phone')?.value || '';
+                return billingField()?.value ?? (stores()?.cart?.getCustomerData()?.billingAddress?.phone || '');
             }
             return classicForm()?.querySelector('[name="billing_phone"]')?.value || '';
         }
@@ -178,11 +260,11 @@
         }
         function reveal() {
             root.hidden = false;
-            // Keep the verification surface outside React's owned DOM.
-            // Classic uses the native after-order-review hook outside replaced fragments.
+            // The shared controller is plugin-owned. Classic uses the
+            // native phone hook; Blocks uses its registered sibling mount.
             root.scrollIntoView({ block: 'nearest', behavior: 'auto' });
         }
-        function finishPayment(allowed, message = '') {
+        function finishPayment(allowed, message = '', verified = false) {
             const action = pending;
             pending = null;
             if (get('recover')) get('recover').hidden = true;
@@ -196,9 +278,13 @@
             get('retry').hidden = true;
             if (allowed) root.hidden = true;
             else if (message) {
-                clearSuccess();get('cancel').hidden=false;
+                if(verified){
+                    successState('',{title:strings.profile_saved});
+                }else {clearSuccess();desc.hidden=true;current.hidden=true;}
+                get('cancel').hidden=false;
+                get('cancel').textContent=verified?strings.close:strings.cancel_verification;
                 reveal();
-                announce(message, true);
+                announce(message, verified ? 'neutral' : 'error');
             }
             action?.resolve(allowed);
         }
@@ -304,7 +390,7 @@
                 if (pending.snapshot?.value !== current?.value || pending.mobile !== billingMobile() ||
                     pending.paymentRevision !== paymentRevision ||
                     (reconciled && (!paymentStateKnown || !pending.snapshot?.comparable || !current?.comparable))) {
-                    finishPayment(false, strings.checkout_changed);
+                    finishPayment(false, strings.checkout_changed, afterProof && pending.mobile===billingMobile());
                 } else {
                     finishPayment(true);
                 }
@@ -321,6 +407,7 @@
             let resolve;
             const promise = new Promise(done => { resolve = done; });
             get('cancel').hidden=false;
+            get('cancel').textContent=strings.cancel_verification;
             const attempt = { promise, resolve, snapshot: snapshot(), mobile: billingMobile(), userId: 0, paymentRevision };
             if (get('profile-link')) get('profile-link').hidden = true;
             if (get('use-account-mobile')) get('use-account-mobile').hidden=true;
@@ -334,24 +421,35 @@
                     attempt.userId = model.user_id;
                     const native = get('native-link');
                     if (native) native.hidden = model.authenticated;
+                    const phone=billingField();
+                    // A raw nonempty native value is not necessarily a valid
+                    // mobile. Use the same server normalizer as CheckoutGate.
+                    // Never overwrite a host-owned noneditable phone or fall
+                    // back to an unrelated number while it remains present.
+                    if (attempt.mobile !== '' && !model.phone_usable) {
+                        finishPayment(false,phone?strings.checkout_mobile_required:strings.checkout_phone_uneditable);
+                        phone?.focus();
+                        return;
+                    }
                     if (model.qualified) {
                         await confirmPayment(needsReconcile);
+                        return;
+                    }
+                    if(phone && attempt.mobile===''){
+                        finishPayment(false,strings.checkout_mobile_required);
+                        phone.focus();
                         return;
                     }
                     reveal();
                     if (!model.phone_matches) {
                         finishPayment(false, strings.checkout_mismatch);
                         if (get('profile-link')) get('profile-link').hidden = false;
-                        if (get('use-account-mobile') && model.account_mobile && kind!=='order-pay') get('use-account-mobile').hidden=false;
+                        if (get('use-account-mobile') && model.account_mobile && billingField()) get('use-account-mobile').hidden=false;
+                        if (!phone && attempt.mobile !== '') announce(strings.checkout_phone_uneditable,'error');
                         return;
                     }
                     mobile.value = attempt.mobile;
                     mode(model.authenticated ? (model.has_mobile ? 'step_up' : 'link') : 'login', { focus: true });
-                    // Billing mobile is already visible in checkout. Reuse it
-                    // rather than require the customer to type it twice.
-                    if (attempt.mobile && purpose !== 'step_up') {
-                        mobile.readOnly = true;
-                    }
                     if (purpose === 'step_up' || (attempt.mobile && password.dataset.achRequired !== '1')) {
                         lock(true);
                         try { await send(); } catch (error) { failure(error); }
@@ -377,16 +475,16 @@
             document.addEventListener('change', paymentInput, true);
             get('use-account-mobile')?.addEventListener('click',()=>{
                 if(!model?.authenticated||!model.account_mobile||pending||refreshing)return;
+                const editable=billingField();
+                if(!editable){announce(strings.checkout_phone_uneditable,'error');return;}
                 if(kind==='blocks'){
                     const state=stores(),action=state?.data.dispatch(state.wc.cartStore);
-                    if(typeof action?.setBillingAddress!=='function'){announce(strings.checkout_mismatch,true);return;}
+                    if(typeof action?.setBillingAddress!=='function'){announce(strings.checkout_mismatch, 'error');return;}
                     action.setBillingAddress({...state.cart.getCustomerData().billingAddress,phone:model.account_mobile});
                 }else{
-                    const input=classicForm()?.querySelector('[name="billing_phone"]');
-                    if(!input)return;
-                    input.value=model.account_mobile;
-                    input.dispatchEvent(new Event('input',{bubbles:true}));
-                    input.dispatchEvent(new Event('change',{bubbles:true}));
+                    editable.value=model.account_mobile;
+                    editable.dispatchEvent(new Event('input',{bubbles:true}));
+                    editable.dispatchEvent(new Event('change',{bubbles:true}));
                 }
                 get('use-account-mobile').hidden=true;
                 get('profile-link').hidden=true;
@@ -453,6 +551,15 @@
             document.addEventListener('submit', intercept, true);
             const jq = window.jQuery;
             if (kind === 'classic' && jq && classicForm()) {
+                // Native address-i18n reorders its form rows on country change.
+                // Re-anchor only our own controller after that native operation.
+                const anchor=()=>{
+                    const row=billingField()?.closest('.form-row');
+                    if(row && row.closest('form.checkout')===classicForm() && row.nextElementSibling!==root) row.after(root);
+                };
+                anchor();
+                jq(document.body).on('country_to_state_changing.achAccounts wc_address_i18n_ready.achAccounts updated_checkout.achAccounts',
+                    ()=>queueMicrotask(anchor));
                 // Woo also exposes programmatic checkout submission through
                 // checkout_place_order (e.g. custom payment buttons).
                 jq(classicForm()).on('checkout_place_order.achAccounts', () => {
@@ -467,10 +574,7 @@
             }
         }
 
-        const announce = (message, error = false) => {
-            status.textContent = message;
-            status.dataset.error = error ? '1' : '0';
-        };
+        const announce = (message, state = 'neutral') => setFeedback(status, message, state);
         const setField = (field, input, visible, required = visible) => {
             field.hidden = !visible;
             input.disabled = !visible;
@@ -487,28 +591,8 @@
             }
             return url;
         };
-        async function request(operation, values = {}) {
-            const url = safeUrl(root.dataset.endpoint);
-            const data = new URLSearchParams({ action: 'ach_wp_accounts', operation, context: root.dataset.context, ...values });
-            let response;
-            let result;
-            try {
-                response = await fetch(url, {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    cache: 'no-store',
-                    redirect: 'error',
-                    headers: { 'X-ACh-Accounts': '1', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-                    body: data,
-                });
-                result = await response.json();
-            } catch (_) {
-                throw new RequestError('network', strings.network);
-            }
-            if (!response.ok || result.success !== true) {
-                throw new RequestError(result.data?.code || 'request_failed', result.data?.message || strings.unavailable);
-            }
-            return result.data;
+        function request(operation, values = {}) {
+            return accountRequest(root.dataset.endpoint,root.dataset.context,strings,operation,values);
         }
 
         function updateTimer() {
@@ -517,7 +601,7 @@
             resend.disabled = busy || seconds > 0;
             resend.textContent = strings.resend + (seconds ? ' (' + seconds + ')' : '');
             if (phase === 'code' && expiresAt > 0 && now >= expiresAt) {
-                announce(strings.expired, true);
+                announce(strings.expired, 'error');
                 submit.disabled = true;
             } else {
                 submit.disabled = busy;
@@ -533,14 +617,17 @@
                 const control = get(name);
                 if (control) control.disabled = value;
             }
+            for (const control of form.querySelectorAll('[data-ach-password-visibility]')) control.disabled = value;
             if (checkout) get('cancel').disabled = value || refreshing;
-            mobile.readOnly = value || (checkout && Boolean(billingMobile()));
+            mobile.readOnly = value || (checkout && Boolean(billingField() || billingMobile()));
             code.readOnly = value;
             password.readOnly = value;
             login.readOnly = value;
             for(const input of root.querySelectorAll('[data-ach-name],[data-ach-reset-new],[data-ach-reset-confirm]')) input.readOnly=value;
+            syncRecoveryControls();
             updateTimer();
             syncPopupDismissal(root);
+            if(!value&&phase==='uncertain'&&!get('retry').hidden)get('retry').focus();
         }
 
         function stopTimer() {
@@ -571,12 +658,17 @@
                 input.disabled=true;input.required=false;clearPasswordInput(input);
             }
         }
+        function externalMethods() {
+            return surface==='login' ? root.closest('[data-ach-auth-shell],[data-ach-embedded]')?.querySelector(':scope > .ach-auth-methods') : null;
+        }
         function clearSuccess() {
             get('success').hidden=true;
             get('success-continue').hidden=true;
             get('title').hidden=false;desc.hidden=false;
+            const methods=externalMethods();if(methods)methods.hidden=false;
         }
         function hideMethods() {
+            get('retry').textContent=strings.retry_status;
             for(const name of ['recover','reset','native-link','change','password-change','verify-profile','enroll','cancel-profile','retry']){
                 if(get(name))get(name).hidden=true;
             }
@@ -593,7 +685,7 @@
             }
             if(get('native-link'))get('native-link').hidden=model.authenticated||next!=='login';
             phase = 'start';
-            ticket = '';proof='';
+            ticket = '';proof='';flowMobile='';uncertaintyMessage='';
             masked = '';
             expiresAt = 0;
             resendAt = 0;
@@ -601,7 +693,10 @@
             get('masked').textContent = '';
             get('password-change').hidden = !(surface === 'profile' && next === 'step_up' && profileIntent==='change');
             get('cancel-profile').hidden=surface!=='profile';
-            setField(get('mobile-field'), mobile, next !== 'step_up');
+            // An existing native value/field is the single visible source.
+            // Only an actually absent editable phone with no usable value
+            // needs our small fallback (including order-pay).
+            setField(get('mobile-field'), mobile, next !== 'step_up' && !(checkout&&(billingField()||billingMobile())));
             setField(get('login-field'), login, next === 'recover');
             setField(get('password-field'), password, next === 'recover' || (next === 'link' && (forcePassword || !model.can_link)));
             if (next === 'recover' && checkout) login.value = billingEmail();
@@ -623,7 +718,7 @@
             if(surface==='profile'&&get('recovery'))get('recovery').hidden=true;
             announce('');
             lock(false);
-            if (focus) (next === 'recover' ? login : next === 'step_up' ? submit : mobile).focus();
+            if (focus) (next==='recover'?login:!password.disabled?password:!mobile.disabled?mobile:submit).focus();
         }
 
         function codeMode(result) {
@@ -639,13 +734,18 @@
             clearPassword();
             setField(get('code-field'), code, phase === 'code');
             get('masked').textContent = masked;
-            current.hidden = true;
-            desc.textContent = phase === 'failed' ? strings.failed : strings.sent;
+            current.hidden = phase !== 'failed' || !masked;
+            current.querySelector('bdi').textContent = masked;
+            get('identity-icon').textContent = '';
+            desc.hidden = result.state !== 'accepted';
+            desc.textContent = result.state === 'accepted' ? strings.sent : '';
             submit.hidden = phase === 'failed';
             submit.textContent = checkout ? strings.verify_pay : purpose==='password_reset'?strings.reset_code:strings.continue;
             edit.hidden = purpose === 'step_up';
             resend.hidden = false;
-            announce(result.state === 'uncertain' ? strings.uncertain : '');
+            if (result.state === 'failed') announce(strings.failed, 'error');
+            else if (result.state === 'uncertain') announce(strings.uncertain, 'warning');
+            else announce('');
             stopTimer();
             timer = window.setInterval(updateTimer, 1000);
             updateTimer();
@@ -660,7 +760,7 @@
             edit.hidden=true;resend.hidden=true;current.hidden=true;
             if(phase==='profile_fields'){
                 if(!checkout)setTitle(strings.profile_required);
-                desc.textContent=strings.profile_required;get('profile-fields').hidden=false;
+                desc.hidden=!checkout;desc.textContent=checkout?strings.profile_required:'';get('profile-fields').hidden=false;
                 for(const node of root.querySelectorAll('[data-ach-name-field]')){
                     const field=result.fields?.[node.dataset.achNameField],input=node.querySelector('input');
                     node.hidden=!field;input.disabled=!field;input.required=field==='required'&&!checkout;
@@ -669,22 +769,23 @@
                 submit.textContent=checkout?strings.verify_pay:strings.continue;
                 root.querySelector('[data-ach-name]:not(:disabled)')?.focus();
             }else{
-                setTitle(strings.new_password);desc.textContent=strings.new_password;get('reset-fields').hidden=false;
+                setTitle(strings.new_password);desc.hidden=true;desc.textContent='';get('reset-fields').hidden=false;
                 for(const input of [get('reset-new'),get('reset-confirm')]){input.disabled=false;input.required=true;}
                 submit.textContent=strings.new_password;get('reset-new').focus();
             }
             announce('');
         }
 
-        function successState(message, {redirect=false,reset=false}={}) {
+        function successState(message, {redirect=false,reset=false,title=strings.success_title}={}) {
             stopTimer();hideMethods();clearContinuations();
             phase='success';ticket='';proof='';clearCredentials();
             form.hidden=true;get('title').hidden=true;desc.hidden=true;current.hidden=true;
+            const methods=externalMethods();if(methods)methods.hidden=true;
             if(get('recovery'))get('recovery').hidden=true;
             if(get('cancel'))get('cancel').hidden=true;
             announce('');
             const success=get('success');
-            get('success-title').textContent=strings.success_title;
+            get('success-title').textContent=title;
             get('success-message').textContent=message;
             success.hidden=false;success.focus();
             const link=get('success-continue');
@@ -702,16 +803,25 @@
             // A lost HTTP response is not evidence of failed delivery. Keep the
             // ticket and retry that exact issue request, never silently resend.
             if (ticket === '') {
-                const entered = checkout && billingMobile() ? billingMobile() : mobile.value;
+                const entered = checkout && (billingField()||billingMobile()) ? billingMobile() : mobile.value;
+                if(checkout&&billingField()&&!entered.trim()){
+                    billingField()?.focus();
+                    throw new RequestError('invalid_mobile',strings.checkout_mobile_required);
+                }
+                flowMobile = purpose==='step_up' && !checkout ? '' : entered;
                 if (checkout && pending) pending.proofMobile = entered;
                 const started = await request('start', { purpose, mobile: entered, password: password.value,
                     login: purpose === 'recover' ? login.value : '', contact_email: checkout ? billingEmail() : '' });
+                if(typeof started.ticket!=='string'||!started.ticket||typeof started.masked_mobile!=='string'){
+                    throw new RequestError('network',strings.network);
+                }
                 ticket = started.ticket;
                 masked = started.masked_mobile;
                 clearPassword();
                 phase = 'issue';
             }
             const result = await request('issue', { ticket });
+            if(!['accepted','failed','uncertain'].includes(result.state))throw new RequestError('network',strings.network);
             codeMode(result);
         }
 
@@ -724,50 +834,108 @@
                 setField(get('password-field'), password, false);
                 clearPassword();
                 edit.hidden = purpose === 'step_up';
+                if(uncertainResult(error)){
+                    announce(strings.issue_uncertain,'warning');
+                    return;
+                }
+            }
+            if (phase==='start' && uncertainResult(error)) {
+                clearCredentials();
+                // Start creates a ticket only, never sends a code. A missing
+                // ticket cannot be reused; the user may deliberately restart.
+                announce(strings.start_uncertain,'warning');
+                return;
+            }
+            if (checkout && phase==='start' && ['invalid_input','invalid_mobile'].includes(error.code)) {
+                const field=billingField();
+                if (!field && billingMobile() !== '') {
+                    finishPayment(false,strings.checkout_phone_uneditable);
+                    return;
+                }
+                field?.focus();
+            }
+            if(error.code==='registration_pending'){
+                uncertainCompletion(error.message||strings.completion_uncertain);
+                return;
             }
             if (error.code === 'existing_account_required' && capabilities().first_link) {
                 mode('recover', { focus: true });
-                announce(error.message, true);
+                announce(error.message, 'error');
                 return;
             }
             if (error.code === 'identity_changed' || error.code === 'invalid_context' || (['profile_fields','reset_fields'].includes(phase)&&error.code==='invalid_proof')) {
                 ticket = '';proof='';
+                clearCredentials();
                 get('retry').hidden = false;
                 submit.hidden = true;
                 resend.hidden = true;
             }
-            announce(error.message || strings.unavailable, true);
+            announce(error.message || strings.unavailable, 'error');
         }
 
-        async function completeOutcome(result) {
+        async function completeOutcome(result, observed = null) {
             if(disposed)return;
+            const outcomes={login:['authenticated','profile_required'],recover:['authenticated'],
+                link:['linked'],step_up:['verified'],password_reset:['password_required','password_reset']};
+            if(!outcomes[purpose]?.includes(result.outcome)){
+                throw new RequestError('network',strings.network);
+            }
             if(result.outcome==='profile_required'||result.outcome==='password_required'){
+                if(typeof result.proof!=='string'||!result.proof)throw new RequestError('network',strings.network);
                 continuationMode(result);return;
             }
             if(result.outcome==='password_reset'){
-                successState(strings.reset_done,{reset:true});return;
+                successState('',{reset:true,title:strings.reset_done});return;
             }
             if(surface==='profile'){
-                if(profileIntent==='change' && purpose==='step_up'){
-                    model=await request('status');mode('link',{focus:true});return;
+                if(['change','enroll'].includes(profileIntent) && purpose==='step_up'){
+                    model=observed||await request('status');
+                    if(!model.native_session||!model.recent_proof)throw new RequestError('identity_changed',strings.unavailable);
+                    if(profileIntent==='change'){mode('link',{focus:true});return;}
+                    profileIntent='';profileView(true);get('recovery').open=true;get('recovery').querySelector('summary').focus();return;
                 }
-                if(profileIntent==='enroll' && purpose==='step_up'){
-                    profileIntent='';await load();get('recovery').open=true;get('recovery').querySelector('summary').focus();return;
-                }
-                profileIntent='';successState(strings.profile_saved);return;
+                profileIntent='';successState('',{title:strings.profile_saved});return;
             }
             if(checkout){
-                successState(strings.success);
+                successState('',{title:strings.profile_saved});
                 await confirmPayment(true);
-            }else successState(strings.success,{redirect:true});
+            }else successState('',{redirect:true,title:strings.sign_in_success});
         }
+        async function reconcileCompletion() {
+            // A lost completion response is not proof of success. Observe the
+            // same mobile and native session; a fresh step-up additionally
+            // needs a newly available recent proof, not an old broad one.
+            const observed=await request('status',{mobile:flowMobile});
+            if(!observed.authenticated||!observed.native_session||!observed.qualified||
+                !observed.mobile_verified||!observed.phone_matches||!observed.recent_proof)return false;
+            if(purpose==='password_reset')return false;
+            if(purpose==='step_up' && model.recent_proof!==false)return false;
+            if(['login','recover'].includes(purpose) && model.authenticated)return false;
+            if(checkout && pending?.userId>0 && pending.userId!==observed.user_id)return false;
+            const outcome=purpose==='step_up'?'verified':purpose==='link'?'linked':'authenticated';
+            await completeOutcome({outcome},observed);
+            return true;
+        }
+
+        function uncertainCompletion(message) {
+            stopTimer();clearCredentials();clearContinuations();
+            ticket='';proof='';phase='uncertain';uncertaintyMessage=message;
+            form.hidden=true;desc.hidden=true;current.hidden=true;
+            hideMethods();
+            if(surface==='profile')get('cancel-profile').hidden=false;
+            get('retry').textContent=checkout?strings.continue_checkout:strings.review_status;
+            get('retry').hidden=false;
+            announce(message,'warning');
+            get('retry').focus();
+        }
+
         async function submitFlow(event) {
             event.preventDefault();
-            if (busy || disposed || root.closest('[data-ach-auth-shell],[data-ach-embedded]')?.getAttribute('aria-busy')==='true' || ['failed','success'].includes(phase) || (checkout && !pending)) return;
+            if (busy || disposed || root.closest('[data-ach-auth-shell],[data-ach-embedded]')?.getAttribute('aria-busy')==='true' || ['failed','success','uncertain'].includes(phase) || (checkout && !pending)) return;
             if (checkout) {
                 for (const input of [mobile,login,password,code,...root.querySelectorAll('[data-ach-name]')]) {
                     if (!input.disabled && input.dataset.achRequired === '1' && !input.value.trim()) {
-                        input.focus();announce(strings.required,true);return;
+                        input.focus();announce(strings.required, 'error');return;
                     }
                 }
             }
@@ -787,21 +955,14 @@
                 }
                 await send();
             } catch (error) {
-                if (['code','profile_fields'].includes(phase) && error.code === 'network') {
-                    try {
-                        const observed = await request('status', checkout ? { mobile: billingMobile() || pending?.proofMobile || '' } :
-                            purpose==='link'?{mobile:mobile.value}:{});
-                        if (observed.authenticated && observed.qualified &&
-                            (checkout || purpose === 'login' || purpose === 'step_up' || purpose === 'recover' ||
-                                (purpose==='link'&&observed.has_mobile&&observed.phone_matches))) {
-                            await completeOutcome({outcome:'verified'});return;
-                        }
-                    } catch (_) { /* No blind resend or mutation retry. */ }
-                    get('retry').hidden = false;
+                if (['code','profile_fields'].includes(phase) && uncertainResult(error)) {
+                    clearCredentials();
+                    try { if(await reconcileCompletion())return; }
+                    catch (_) { /* No blind resend or mutation retry. */ }
+                    uncertainCompletion(strings.completion_uncertain);return;
                 }
-                if(phase==='reset_fields'&&error.code==='network'){
-                    clearContinuations();ticket='';proof='';form.hidden=true;get('retry').hidden=false;
-                    announce(strings.reset_uncertain,true);return;
+                if(phase==='reset_fields'&&uncertainResult(error)){
+                    uncertainCompletion(strings.reset_uncertain);return;
                 }
                 failure(error);
             } finally {
@@ -827,9 +988,23 @@
             }
         }
 
-        function configureRecovery() {
+        function syncRecoveryControls() {
+            const recovery=get('recovery');
+            if(!recovery)return;
+            for(const button of recovery.querySelectorAll('button[type="submit"]'))button.disabled=busy||Boolean(recoveryUncertain);
+            for(const input of recovery.querySelectorAll('input'))input.readOnly=busy||Boolean(recoveryUncertain);
+            for(const eye of recovery.querySelectorAll('[data-ach-password-visibility]'))eye.disabled=busy||Boolean(recoveryUncertain);
+        }
+
+        function configureRecovery(reconciled = false) {
             const recovery = get('recovery');
-            if (!recovery || !model.authenticated || !model.managed_account) return;
+            if(!recovery)return;
+            if(!model.authenticated||!model.managed_account){
+                recovery.hidden=true;
+                if(recoveryUncertain && reconciled){announce(recoveryUncertain.message,recoveryUncertain.state||'warning');recoveryUncertain=null;}
+                syncRecoveryControls();
+                return;
+            }
             const cap=capabilities();
             const nativeEmail = document.querySelector('form.woocommerce-EditAccountForm #account_email');
             if (nativeEmail) {
@@ -844,18 +1019,31 @@
             get('recovery-email').hidden=!cap.email_enrollment;
             get('recovery-password').hidden=!cap.password_enrollment;
             get('enroll').hidden=Boolean(model.recent_proof)||!model.has_mobile||!(cap.email_enrollment||cap.password_enrollment);
-            get('email').value = model.recovery_email || '';
+            if(!recoveryUncertain || recoveryUncertain.operation!=='recovery_email')get('email').value=model.recovery_email||'';
+            else get('email').value=recoveryUncertain.email;
             get('username').textContent = model.native_username || '';
+            if(recoveryUncertain && !reconciled){
+                get('retry').textContent=strings.review_status;
+                get('retry').hidden=false;
+            }
+            if(reconciled && recoveryUncertain){
+                // A status refresh establishes account state, not whether
+                // mail arrived or which password was saved. Keep the warning
+                // and permit only a new deliberate user action.
+                if(recovery.hidden)announce(recoveryUncertain.message,recoveryUncertain.state||'warning');
+                recoveryUncertain=null;
+            }
+            syncRecoveryControls();
         }
 
         async function recoverySubmit(event, operation) {
             event.preventDefault();
             const target = event.currentTarget;
             const button = target.querySelector('button[type="submit"]');
-            if (button.disabled) return;
+            if (button.disabled || busy || recoveryUncertain) return;
             const output = get('recovery-status');
-            output.textContent = '';
-            button.disabled = true;
+            setFeedback(output, '');
+            lock(true);
             target.setAttribute('aria-busy', 'true');
             try {
                 let values;
@@ -870,26 +1058,39 @@
                     values = { new_password: next.value, confirmation: confirm.value };
                 }
                 const result = await request(operation, values);
-                output.textContent = result.outcome === 'already_confirmed' ? strings.email_confirmed
-                    : operation === 'recovery_email' ? strings.email_requested : strings.password_saved;
+                const outcomes=operation==='recovery_email'?['already_confirmed','confirmation_requested']:['password_saved'];
+                if(!outcomes.includes(result.outcome))throw new RequestError('network',strings.network);
+                const confirmed = result.outcome === 'already_confirmed' || operation === 'recovery_password';
+                setFeedback(output, result.outcome === 'already_confirmed' ? strings.email_confirmed
+                    : operation === 'recovery_email' ? strings.email_requested : strings.password_saved,
+                    confirmed ? 'success' : 'neutral');
                 if (operation === 'recovery_password') {
-                    get('new-password').value = '';
-                    get('confirm-password').value = '';
+                    clearPasswordInput(get('new-password'));
+                    clearPasswordInput(get('confirm-password'));
                     if (result.session_qualified === false) {
-                        get('retry').hidden = false;
+                        recoveryUncertain={operation,email:get('email').value,message:strings.password_saved,state:'success'};
+                        get('retry').textContent=strings.review_status;
+                        get('retry').hidden=false;
                     }
                 }
             } catch (error) {
-                output.textContent = error.message || strings.unavailable;
+                if(uncertainResult(error)){
+                    clearCredentials();
+                    const message=operation==='recovery_email'?strings.email_uncertain:strings.password_enrollment_uncertain;
+                    recoveryUncertain={operation,email:get('email').value,message};
+                    setFeedback(output,message,'warning');
+                    get('retry').textContent=strings.review_status;
+                    get('retry').hidden=false;
+                }else setFeedback(output,error.message||strings.unavailable,'error');
             } finally {
-                button.disabled = false;
+                lock(false);
                 target.setAttribute('aria-busy', 'false');
             }
         }
 
-        function profileView() {
+        function profileView(reconciled = false) {
             clearSuccess();clearContinuations();hideMethods();stopTimer();
-            phase='profile';ticket='';proof='';clearCredentials();form.hidden=true;
+            phase='profile';ticket='';proof='';uncertaintyMessage='';clearCredentials();form.hidden=true;
             desc.textContent=model.has_mobile?(model.mobile_verified?strings.verified:strings.unverified):strings.no_mobile;
             current.hidden=!model.has_mobile;
             current.querySelector('bdi').textContent=model.masked_mobile||'';
@@ -899,19 +1100,22 @@
             get('change').hidden=!model.has_mobile;
             get('verify-profile').hidden=Boolean(model.has_mobile&&model.mobile_verified);
             get('verify-profile').textContent=model.has_mobile?strings.verify_mobile:strings.add_mobile;
-            configureRecovery();announce('');
+            announce('');configureRecovery(reconciled);
         }
         async function load() {
             if (root.dataset.enabled !== '1'||disposed) return;
+            const reviewing=phase==='uncertain'||Boolean(recoveryUncertain);
             get('retry').hidden = true;
             clearSuccess();submit.hidden = false;
-            if(surface!=='login')form.hidden=true;
+            if(surface!=='login'||phase==='uncertain')form.hidden=true;
+            if(phase==='uncertain')desc.hidden=true;
+            if(reviewing)lock(true);
             submit.disabled=true;
             // The embedded shell may be visible before its status arrives.
             // Do not offer a transition which has no initialized model yet.
             const recover=get('recover');
             if(recover)recover.disabled=true;
-            announce('');
+            announce(reviewing?strings.checking:'');
             // Standalone guest document is emitted server-side, noncacheable,
             // and already has effective public method policy. No status
             // round trip is needed before rendering/using its initial form.
@@ -924,12 +1128,21 @@
                 if(disposed)return;
                 if (model.authenticated) {
                     const native = get('native-link');if(native)native.hidden=true;
-                    if(surface==='login'){form.hidden=true;hideMethods();desc.textContent=strings.signed_in;return;}
-                    if(surface==='profile'){profileView();return;}
+                    if(surface==='login'){form.hidden=true;hideMethods();desc.hidden=false;desc.textContent=strings.signed_in;return;}
+                    if(surface==='profile'){profileView(true);return;}
                 } else if (surface !== 'profile') mode(initialPurpose);
+                else if(recoveryUncertain||phase==='uncertain'){
+                    get('recovery').hidden=true;
+                    // Re-enter the native account page; it owns the sign-in
+                    // flow when the current session has actually ended.
+                    window.location.reload();
+                }
             } catch (error) {
-                announce(error.message || strings.unavailable, true);
+                announce(uncertaintyMessage||recoveryUncertain?.message||error.message||strings.unavailable,
+                    uncertaintyMessage||recoveryUncertain?'warning':'error');
                 get('retry').hidden = false;
+            } finally {
+                if(reviewing)lock(false);
             }
         }
 
@@ -952,23 +1165,29 @@
             mode(model.can_link?'link':'step_up',{focus:true});
         });
         get('verify-profile').addEventListener('click',()=>{profileIntent='';mode(model.has_mobile?'step_up':'link',{focus:true});});
-        get('cancel-profile').addEventListener('click',()=>{
+        get('cancel-profile').addEventListener('click',async()=>{
             if(busy||disposed)return;
             const target=profileIntent==='enroll'?'enroll':profileIntent==='change'?'change':'verify-profile';
-            profileIntent='';profileView();
+            profileIntent='';
+            if(phase==='uncertain'){
+                // Dismissing a dispatched operation is not a rollback.
+                // Keep the unresolved presentation until native status is
+                // observed; never restore the pre-operation profile model.
+                await load();
+                if(disposed||phase!=='profile')return;
+            }else profileView();
             const control=get(target);
             if(control&&!control.hidden)control.focus();
             else if(!get('change').hidden)get('change').focus();
         });
         get('enroll')?.addEventListener('click',()=>{profileIntent='enroll';mode('step_up',{focus:true});});
         get('success-profile')?.addEventListener('click',()=>load());
-        get('toggle-password')?.addEventListener('click',event=>{
-            const visible=password.type==='password';password.type=visible?'text':'password';
-            event.currentTarget.setAttribute('aria-pressed',String(visible));
-        });
         get('password-change').addEventListener('click', () => mode('link', { focus: true, forcePassword: true }));
         get('retry').addEventListener('click', () => {
-            if (checkout) finishPayment(false, strings.checkout_changed);
+            if (checkout) {
+                if(phase==='uncertain'){finishPayment(false);root.hidden=true;}
+                else finishPayment(false, strings.checkout_changed);
+            } else if(phase==='uncertain'||recoveryUncertain)load();
             else if(surface==='login'&&model&&!model.authenticated)mode(initialPurpose,{focus:true});
             else load();
         });
@@ -1011,14 +1230,16 @@
         for(const root of shell.querySelectorAll('[data-ach-accounts]'))controllers.get(root)?.clearCredentials();
         for(const form of shell.querySelectorAll('form[data-ach-native-method]'))clearNativeCredentials(form);
     }
-    function shellMessage(shell,message){
+    function shellMessage(shell,message,state='neutral'){
         let notice=shell.querySelector('[data-ach-navigation-status]');
         if(!notice){
             notice=document.createElement('p');notice.dataset.achNavigationStatus='1';
-            notice.setAttribute('role','status');notice.className='ach-auth-message';
-            shell.prepend(notice);
+            notice.setAttribute('role','status');notice.className='ach-auth-progress';
+            const brand=shell.querySelector(':scope > .ach-auth-brand');
+            if(brand)brand.after(notice);else shell.prepend(notice);
         }
-        notice.hidden=!message;notice.textContent=message;
+        setFeedback(notice,message,state);
+        notice.hidden=!message;
     }
     function shellStrings(shell){
         try{return {...JSON.parse(shell.dataset.achStrings||'{}'),...JSON.parse(shell.querySelector('[data-ach-accounts]')?.dataset.strings||'{}')};}
@@ -1034,8 +1255,8 @@
     function replaceIds(node){
         const map=new Map(),prefix='ach-embedded-'+(++sequence)+'-';
         for(const field of node.querySelectorAll('[id]')){map.set(field.id,prefix+field.id);field.id=prefix+field.id;}
-        for(const field of node.querySelectorAll('[for],[aria-labelledby],[aria-describedby],[data-ach-password-visibility]')){
-            for(const attr of ['for','aria-labelledby','aria-describedby','data-ach-password-visibility']){
+        for(const field of node.querySelectorAll('[for],[aria-labelledby],[aria-describedby],[aria-controls],[data-ach-password-visibility]')){
+            for(const attr of ['for','aria-labelledby','aria-describedby','aria-controls','data-ach-password-visibility']){
                 if(field.hasAttribute(attr))field.setAttribute(attr,field.getAttribute(attr).split(/\s+/).map(x=>map.get(x)||x).join(' '));
             }
         }
@@ -1056,25 +1277,52 @@
             shell.replaceChildren(...replacement.childNodes);
             shell.dataset.achStrings=replacement.dataset.achStrings||'{}';
             shell.dataset.achReturn=replacement.dataset.achReturn||'';
+            shell.dataset.achContext=replacement.dataset.achContext||'';
+            shell.dataset.achEndpoint=replacement.dataset.achEndpoint||'';
         }else{
             shell.replaceWith(replacement);shell=replacement;
         }
         drafts.set(shell,draft);
         initializeWithin(shell);
+        prepareVisibility(shell);
         const mobile=shell.querySelector('[data-ach-mobile]'),login=shell.querySelector('[data-ach-login],input[autocomplete="username"]');
         if(mobile&&draft.mobile)mobile.value=draft.mobile;
         if(login&&draft.login&&!login.value)login.value=draft.login;
+        shell.querySelector('.ach-accounts')?.classList.add('ach-method-enter');
         const title=shell.querySelector('h2');
         if(title){title.tabIndex=-1;title.focus({preventScroll:true});}
         return shell;
     }
-    async function navigateShell(shell,raw,{body=null,push=true}={}){
+    function showNativeSuccess(shell, destination, strings) {
+        clearShellCredentials(shell);
+        for(const root of shell.querySelectorAll('[data-ach-accounts]'))controllers.get(root)?.dispose();
+        const panel=document.createElement('section');
+        panel.className='ach-accounts';
+        const status=document.createElement('div');
+        status.dataset.achSuccess='';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+        status.tabIndex=-1;
+        const mark=document.createElement('span');mark.className='ach-success-mark';
+        mark.setAttribute('aria-hidden','true');mark.textContent='✓';
+        const title=document.createElement('strong');title.textContent=strings.signed_in;
+        const link=document.createElement('a');link.className='ach-accounts-native';
+        link.href=destination.href;link.textContent=strings.success_continue;
+        status.append(mark,title,link);panel.append(status);
+        const brand=shell.querySelector('.ach-auth-brand');
+        if(brand)shell.replaceChildren(brand,panel);else shell.replaceChildren(panel);
+        status.focus({preventScroll:true});
+    }
+
+    async function navigateShell(shell,raw,{body=null,push=true,form=null}={}){
         const url=local(raw);
         if(!url||shellBusy(shell))return;
         const draft=preserveDraft(shell),strings=shellStrings(shell),embedded=shell.hasAttribute('data-ach-embedded');
         const original=shell;
         navigations.add(shell);shell.setAttribute('aria-busy','true');syncPopupDismissal(shell);
-        shellMessage(shell,strings.checking||'…');
+        shellMessage(shell,body?'':(strings.checking||'…'));
+        if(form){
+            form.setAttribute('aria-busy','true');
+            form.querySelectorAll('button[type="submit"]').forEach(button=>{button.disabled=true;});
+        }
         try{
             const response=await fetch(url,{method:body?'POST':'GET',body,credentials:'same-origin',cache:'no-store'});
             const destination=local(response.url);
@@ -1082,8 +1330,18 @@
             const doc=new DOMParser().parseFromString(await response.text(),'text/html');
             const parsed=doc.querySelector('[data-ach-auth-shell]');
             if(!parsed){
-                // A successful native login/reset may legitimately leave
-                // the shell. Navigate by GET only, never replay the POST.
+                // A redirect can be a native extension challenge. Announce
+                // successful sign-in only for the expected destination plus
+                // a separately observed valid native browser session.
+                if(body&&form?.dataset.achNativeMethod==='password'&&response.redirected&&
+                    shell.dataset.achReturn&&local(shell.dataset.achReturn)?.href===destination.href&&
+                    shell.dataset.achEndpoint&&shell.dataset.achContext){
+                    try {
+                        const observed=await accountRequest(shell.dataset.achEndpoint,shell.dataset.achContext,strings,'status');
+                        if(observed.native_session===true)showNativeSuccess(shell,destination,strings);
+                    } catch (_) { /* Native navigation remains authoritative. */ }
+                }
+                // Navigate by GET only; no synthetic wait or POST replay.
                 window.location.assign(destination.href);return;
             }
             // If a native extension emitted scripts/extra interactive form
@@ -1098,7 +1356,9 @@
         }catch(_){
             // An uncertain native POST is not retried. Offer a deliberate
             // safe GET to reconcile session or return to the form.
-            shellMessage(shell,body?(strings.native_uncertain||strings.network):(strings.network||'…'));
+            shellMessage(shell,body?(strings.native_uncertain||strings.network):(strings.network||'…'),body?'warning':'error');
+            // Do not offer another native POST from a stale uncertain form.
+            if(body&&form)form.hidden=true;
             const notice=shell.querySelector('[data-ach-navigation-status]');
             if(notice){
                 const link=document.createElement('a');link.href=body?(shell.dataset.achReturn||url.href):url.href;
@@ -1106,6 +1366,10 @@
             }
         }finally{
             navigations.delete(original);shell.removeAttribute('aria-busy');syncPopupDismissal(shell);
+            if(form){
+                form.removeAttribute('aria-busy');
+                form.querySelectorAll('button[type="submit"]').forEach(button=>{button.disabled=false;});
+            }
         }
     }
     function simpleNativeForm(form){
@@ -1115,6 +1379,7 @@
         return [...form.elements].every(field=>!field.name||supported.has(field.name));
     }
     function boot() {
+        prepareVisibility(document);
         document.querySelectorAll('[data-ach-accounts]').forEach(initialize);
         document.querySelectorAll('.ach-accounts-popup').forEach((wrapper) => {
             const dialog = wrapper.querySelector('dialog');
@@ -1165,11 +1430,20 @@
             });
             dialog.addEventListener('close',dismissed);
         });
+        // Pointer activation must not blur the active password field before
+        // its selection is read. Keyboard activation retains button focus.
+        document.addEventListener('mousedown',event=>{
+            const button=event.target.closest('[data-ach-password-visibility]');
+            if(button && event.button===0 && !button.disabled &&
+                document.activeElement===document.getElementById(button.dataset.achPasswordVisibility)) {
+                event.preventDefault();
+            }
+        });
         document.addEventListener('click',event=>{
             const visibility=event.target.closest('[data-ach-password-visibility]');
             if(visibility){
                 const input=document.getElementById(visibility.dataset.achPasswordVisibility);
-                if(input){const show=input.type==='password';input.type=show?'text':'password';visibility.setAttribute('aria-pressed',String(show));}
+                if(input&&!input.disabled&&!visibility.disabled) setPasswordVisibility(input,visibility,input.type==='password');
                 return;
             }
             const link=event.target.closest('a[data-ach-method],a[data-ach-reset],a[data-ach-native-link]');
@@ -1190,7 +1464,7 @@
             if(event.submitter?.name)body.append(event.submitter.name,event.submitter.value);
             // Do not retain passwords in a draft, history, or cached HTML.
             clearNativeCredentials(form);
-            navigateShell(shell,form.action,{body});
+            navigateShell(shell,form.action,{body,form});
         });
         const standalone=document.querySelector('[data-ach-auth-shell]');
         if(standalone){

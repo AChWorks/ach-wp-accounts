@@ -27,7 +27,8 @@ final class Admin
                 return;
             }
             $base = plugin_dir_url(dirname(__DIR__) . '/ach-wp-accounts.php');
-            wp_enqueue_style(self::PAGE . '-admin', $base . 'assets/admin.css', [], (string)filemtime(dirname(__DIR__) . '/assets/admin.css'));
+            wp_enqueue_style('ach-wp-accounts');
+            wp_enqueue_style(self::PAGE . '-admin', $base . 'assets/admin.css', ['ach-wp-accounts'], (string)filemtime(dirname(__DIR__) . '/assets/admin.css'));
             wp_enqueue_script(self::PAGE . '-admin', $base . 'assets/admin.js', [], (string)filemtime(dirname(__DIR__) . '/assets/admin.js'), true);
         });
     }

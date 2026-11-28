@@ -101,6 +101,16 @@ fixtureFlag('checkout_reverify',false);
 assertCheckout(!SessionProof::qualifies() && !rejectsClassic() && CheckoutGate::qualified('۰۹۱۲۱۱۱۱۱۱۹'),
     'Previously verified customer unnecessarily needs OTP');
 assertCheckout(CheckoutGate::blocked('09121111118'),'Different checkout mobile bypassed matching policy');
+foreach (['۰۹۱۲۱۱۱۱۱۱۹','+98 (912) 111-1119','00989121111119'] as $usable) {
+    $status=BrowserApi::status('checkout',$usable);
+    assertCheckout($status['phone_usable'] && $status['phone_matches'],'Usable formatted native phone rejected');
+}
+assertCheckout(BrowserApi::status('checkout','')['qualified'],'An empty optional native billing value changed the verified policy');
+foreach (['','invalid','2025550100','+989950123456'] as $unusable) {
+    $status=BrowserApi::status('checkout',$unusable);
+    assertCheckout(!$status['phone_usable'],'Unusable native phone accepted');
+    if($unusable!=='')assertCheckout(!$status['qualified']&&!$status['phone_matches'],'Invalid billing value bypassed checkout');
+}
 assertCheckout(BrowserApi::status('checkout')['qualified'] && !BrowserApi::status('account')['qualified'] &&
     !BrowserApi::status('checkout')['recent_proof'],'Relaxed checkout granted sensitive account authority');
 nativeBoundary(fn()=>do_action('woocommerce_checkout_order_processed',1,[],null),false);

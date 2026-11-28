@@ -55,6 +55,35 @@ wp_set_current_user($subscriber);
 adminError(fn()=>Admin::process('general',$input),'forbidden');
 adminError(fn()=>renderAdmin('general'),'forbidden');
 wp_set_current_user($admin->ID);
+$registrationBefore=[];
+foreach (['users_can_register','woocommerce_enable_myaccount_registration','woocommerce_enable_signup_and_login_from_checkout','woocommerce_registration_generate_password'] as $option) {
+    $registrationBefore[$option]=get_option($option);
+}
+update_option('users_can_register',false);
+update_option('woocommerce_enable_myaccount_registration','yes');
+update_option('woocommerce_enable_signup_and_login_from_checkout','yes');
+update_option('woocommerce_registration_generate_password','no');
+$registrationSettings=Settings::current();
+$summarySettings=$registrationSettings;
+$summarySettings['allow_email_registration']=true;
+$summarySettings['allow_password_login']=true;
+$summarySettings['allow_email_password_reset']=false;
+update_option(Settings::OPTION,$summarySettings,false);
+$summary=renderAdmin('general');
+$expectedGroups=[
+    'native'=>['disabled','enabled','enabled'],
+    'effective'=>['disabled','enabled','enabled','disabled'],
+];
+foreach ($expectedGroups as $group=>$expected) {
+    preg_match('/data-ach-registration-group="'.preg_quote($group,'/').'">(.*?)<\/section>/s',$summary,$section);
+    preg_match_all('/<dd data-state="([^"]+)">/',$section[1]??'',$states);
+    adminCheck($states[1]===$expected,'Incorrect registration state group: '.$group);
+}
+adminCheck(Settings::current()===$summarySettings,'Registration summary changed settings');
+foreach ($registrationBefore as $option=>$value) {
+    update_option($option,$value);
+}
+update_option(Settings::OPTION,$registrationSettings,false);
 $calls=0;
 add_filter('pre_http_request',static function($pre,$args,$url) use (&$calls) {
     $calls++;
