@@ -501,6 +501,15 @@
             document.addEventListener('submit', intercept, true);
             const jq = window.jQuery;
             if (kind === 'classic' && jq && classicForm()) {
+                // Native address-i18n reorders its form rows on country change.
+                // Re-anchor only our own controller after that native operation.
+                const anchor=()=>{
+                    const row=billingField()?.closest('.form-row');
+                    if(row && row.closest('form.checkout')===classicForm() && row.nextElementSibling!==root) row.after(root);
+                };
+                anchor();
+                jq(document.body).on('country_to_state_changing.achAccounts wc_address_i18n_ready.achAccounts updated_checkout.achAccounts',
+                    ()=>queueMicrotask(anchor));
                 // Woo also exposes programmatic checkout submission through
                 // checkout_place_order (e.g. custom payment buttons).
                 jq(classicForm()).on('checkout_place_order.achAccounts', () => {
