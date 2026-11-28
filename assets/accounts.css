@@ -29,7 +29,7 @@
     border:1px solid color-mix(in srgb,currentColor 35%,transparent);
     border-radius:var(--ach-radius,.5rem);
 }
-.ach-accounts .ach-field:focus-within { border-color:var(--ach-accent,currentColor); }
+.ach-accounts .ach-field:focus-within { border-color:var(--ach-accent,currentColor); outline:2px solid var(--ach-accent,currentColor); outline-offset:2px; }
 .ach-accounts .ach-field > label {
     grid-column:1/-1; margin:0; padding-block-start:.15rem;
     font-size:.82em; font-weight:500; line-height:1.45; text-align:start;
@@ -39,6 +39,7 @@
     padding:.2rem 0 .35rem; border:0; border-radius:0; box-shadow:none;
     color:inherit; background:transparent; text-align:start;
 }
+.ach-accounts .ach-field > input:not([type="hidden"]):not([type="checkbox"]):focus { outline:none; box-shadow:none; }
 .ach-accounts .ach-field[data-ach-field-role="mobile"] input,
 .ach-accounts .ach-field[data-ach-field-role="email"] input { text-align:left; }
 .ach-accounts .ach-field[data-ach-field-role="code"] input {
