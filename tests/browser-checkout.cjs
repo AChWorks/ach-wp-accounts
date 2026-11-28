@@ -15,6 +15,13 @@ const otpFile = path.join(dir,'browser-otp.json');
 const codeField = '[data-ach-code]';
 const otpRoot = '[data-ach-accounts][data-surface="checkout"]';
 const addresses = {first_name:'Fixture',last_name:'Customer',address_1:'123 Main Street',city:'Los Angeles',postcode:'90001'};
+async function capture(page,name,locator=null) {
+    if (!process.env.ACH_UI_EVIDENCE_DIR) return;
+    fs.mkdirSync(process.env.ACH_UI_EVIDENCE_DIR,{recursive:true});
+    const options={path:path.join(process.env.ACH_UI_EVIDENCE_DIR,name+'.jpg'),type:'jpeg',quality:75,animations:'disabled'};
+    if(locator)await locator.screenshot(options);
+    else await page.screenshot(options);
+}
 async function otp(page,mobile) {
     await page.locator(codeField).waitFor({state:'visible',timeout:20000});
     const record = JSON.parse(fs.readFileSync(otpFile,'utf8'));
@@ -179,11 +186,14 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         assert.equal(await experience.evaluate(()=>window.achFixtureDocument),'same-document');
         await experience.locator('a[href*="ach_accounts_method=forgot"]').click();
         await experience.locator('a[href*="ach_accounts_method=reset-email"]').waitFor({state:'visible'});
+        await capture(experience,'recovery-mobile-alternative');
+        await experience.locator('a[href*="ach_accounts_method=reset-email"]').waitFor({state:'visible'});
         await experience.locator('a[href*="ach_accounts_method=reset-email"]').click();
         await experience.locator('form[data-ach-native-method=reset-email]').waitFor({state:'visible'});
         await experience.locator('form[data-ach-native-method=reset-email] input[name=user_login]').fill('unknown-fixture@example.invalid');
         await experience.locator('form[data-ach-native-method=reset-email] button[type=submit]').click();
         await experience.getByText('If the account is eligible for recovery, a password reset link will be sent.',{exact:true}).waitFor();
+        await capture(experience,'recovery-email-acknowledged');
         assert.equal(await experience.evaluate(()=>window.achFixtureDocument),'same-document');
         await experience.locator('.ach-auth-methods a[href*="ach_accounts_method=password"]').click();
         await experience.locator('form[data-ach-native-method=password]').waitFor({state:'visible'});
@@ -193,6 +203,8 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         await experience.locator('[data-ach-submit]').click();
         await otp(experience,'09125557780');
         await experience.locator('[data-ach-name=first_name]').waitFor({state:'visible'});
+        assert.equal(await experience.locator('[data-ach-description]').isVisible(),false,'Repeated registration heading');
+        await capture(experience,'registration-details');
         assert.equal(await experience.locator('[data-ach-name=first_name]').evaluate(el=>el.required),true);
         await experience.locator('[data-ach-name=first_name]').fill('Fixture');
         await experience.locator('[data-ach-name=last_name]').fill('Experience');
@@ -253,6 +265,8 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         await recovery.waitForFunction(()=>document.querySelector('[data-ach-status]')?.dataset.error==='1');
         await otp(recovery,reset.mobile);
         await recovery.locator('[data-ach-reset-new]').waitFor({state:'visible'});
+        assert.equal(await recovery.locator('[data-ach-description]').isVisible(),false,'Repeated reset heading');
+        await capture(recovery,'recovery-new-password');
         const newPassword='fixture-reset-new-password-456';
         await recovery.locator('[data-ach-reset-new]').fill(newPassword);
         await recovery.locator('[data-ach-reset-confirm]').fill('fixture-mismatch-password-456');
@@ -261,6 +275,7 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         await recovery.locator('[data-ach-reset-confirm]').fill(newPassword);
         await recovery.locator('[data-ach-submit]').click();
         await recovery.getByText('Your password was reset. Sign in again.',{exact:true}).waitFor({state:'visible'});
+        await capture(recovery,'recovery-success');
         assert.equal(await recovery.locator('.woocommerce-MyAccount-navigation').count(),0);
         await prior.goto(fixture.account);
         await prior.locator('[data-ach-mobile]').waitFor({state:'visible'});
@@ -297,15 +312,19 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         assert.equal(await page.locator(otpRoot+' [data-ach-mobile]').isVisible(),false,'Duplicate native billing mobile rendered');
         assert.equal(await page.locator(otpRoot).evaluate(e=>e.previousElementSibling?.querySelector('#billing_phone')!==null &&
             e.previousElementSibling?.querySelector('#billing_phone')!==undefined),true,'Classic verification is not anchored to phone field');
+        await capture(page,'classic-checkout-code',page.locator(otpRoot));
         const sentCode=JSON.parse(fs.readFileSync(otpFile,'utf8')).code;
         await page.locator(codeField).fill((sentCode[0]==='0'?'1':'0')+sentCode.slice(1));
         await page.locator('[data-ach-submit]').click();
         await page.waitForFunction(()=>document.querySelector('[data-ach-status]')?.dataset.error==='1');
         assert.equal(page.url(),before);
         await page.locator('#order_comments').fill('Changed after OTP started');
+        await capture(page,'classic-checkout-error',page.locator(otpRoot));
         await otp(page,mobile);
         await page.waitForFunction(()=>document.querySelector('[data-ach-status]')?.textContent.includes('checkout has changed'));
         assert.equal(page.url(),before,'verification reloaded checkout');
+        assert.equal(await page.locator(otpRoot+' [data-ach-success-title]').innerText(),'Mobile number verified.');
+        await capture(page,'classic-checkout-verified',page.locator(otpRoot));
         assert.equal(await page.locator('#billing_phone').inputValue(),mobile);
         assert.equal(await page.locator('#billing_email').inputValue(),email);
         assert.equal(await page.locator('#order_comments').inputValue(),'Changed after OTP started');
@@ -356,6 +375,7 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         await block.locator(codeField).waitFor({state:'visible'});
         assert.equal(await block.locator(otpRoot+' [data-ach-mobile]').isVisible(),false,'Blocks rendered duplicate mobile');
         assert.equal(await block.locator(otpRoot).evaluate(e=>!!e.closest('[data-ach-blocks-anchor]')),true,'Registered Blocks verification mount not used');
+        await capture(block,'blocks-checkout-code',block.locator(otpRoot));
         await otp(block,blockMobile);
         const blockOrder=await paid(block,blockMobile,blockEmail,blockBefore);
         assert.equal(blockOrder.total,'25.00');
@@ -632,6 +652,7 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         assert.equal(await style.locator('[data-ach-preview-primary]').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(171, 205, 239)');
         assert.equal(await style.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(254, 220, 186)');
         assert.equal(await style.locator('[data-ach-preview-primary]').evaluate(e=>getComputedStyle(e).borderRadius),'17px');
+        await capture(admin,'appearance-custom',style);
         await appearance.locator('[data-ach-preview-context]').selectOption('embedded');
         assert.equal(await style.locator('[data-ach-preview-brand]').isVisible(),false);
         assert.notEqual(await style.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(254, 220, 186)');

@@ -225,7 +225,10 @@ async function changeWithPassword(root) {
             await open.click();
             const nativeLink=dialog.locator('a[data-ach-native-link],a[data-ach-method]').filter({hasText:'Sign in with password'}).first();
             const nativeRequest=req=>new URL(req.url()).searchParams.get('ach_accounts_method')==='password';
-            await duringRequest(page,req=>req.method()==='GET'&&nativeRequest(req),()=>nativeLink.click(),()=>assertPopupBusy(page,dialog));
+            await duringRequest(page,req=>req.method()==='GET'&&nativeRequest(req),()=>nativeLink.click(),async()=>{
+                await assertPopupBusy(page,dialog);
+                await screenshot(page,'popup-method-loading');
+            });
             const form=dialog.locator('form[data-ach-native-method=password]');
             await form.waitFor();
             await form.locator('[name=username]').fill(fixture.login);
@@ -257,7 +260,10 @@ async function changeWithPassword(root) {
             });
             await open.click();
             await q(root,'mobile').fill(phone(9));
-            await duringRequest(page,req=>operation(req)==='issue',()=>q(root,'submit').click(),()=>assertPopupBusy(page,dialog));
+            await duringRequest(page,req=>operation(req)==='issue',()=>q(root,'submit').click(),async()=>{
+                await assertPopupBusy(page,dialog);
+                await screenshot(page,'popup-otp-loading');
+            });
             await q(root,'code').waitFor();
             await q(dialog,'popup-close').click();
             await dialog.waitFor({state:'hidden'});
@@ -364,7 +370,7 @@ async function changeWithPassword(root) {
                 ()=>q(root,'submit').click(),()=>assertPopupBusy(page,dialog));
             await q(root,'success').waitFor();
             assert.equal(issues,2);
-            assert.match(await q(root,'success-message').innerText(),/password was reset/);
+            assert.match(await q(root,'success-title').innerText(),/password was reset/);
         });
 
         await probe(browser,'delivery failure and explicit resend preserve the mobile entry',async page=>{
@@ -374,7 +380,11 @@ async function changeWithPassword(root) {
                 const root=page.locator('[data-ach-accounts]');
                 await q(root,'mobile').fill(phone(5));
                 await q(root,'submit').click();
-                await q(root,'description').filter({hasText:'The code could not be sent'}).waitFor();
+                await q(root,'status').filter({hasText:'The code could not be sent'}).waitFor();
+                assert.equal(await q(root,'status').getAttribute('data-feedback'),'error');
+                assert.equal(await q(root,'status').getAttribute('data-error'),'1');
+                assert.equal(await q(root,'description').isVisible(),false);
+                assert.equal(await q(root,'current').isVisible(),true);
                 assert.equal(await q(root,'code').isVisible(),false);
                 await screenshot(page,'delivery-failed');
                 command('sms','accepted');
@@ -395,13 +405,111 @@ async function changeWithPassword(root) {
                 await q(root,'mobile').fill(phone(6));
                 await q(root,'submit').click();
                 await q(root,'status').filter({hasText:'The message may have been sent'}).waitFor();
+                assert.equal(await q(root,'status').getAttribute('data-feedback'),'warning');
+                assert.equal(await q(root,'status').getAttribute('data-error'),'0');
+                assert.equal(await q(root,'description').isVisible(),false);
                 await q(root,'code').waitFor({state:'visible'});
                 await screenshot(page,'delivery-uncertain');
                 await q(root,'status').filter({hasText:'The code has expired'}).waitFor({timeout:30000});
+                assert.equal(await q(root,'status').getAttribute('data-feedback'),'error');
                 assert.equal(await q(root,'submit').isDisabled(),true);
                 assert.equal(await q(root,'resend').isEnabled(),true);
                 await screenshot(page,'delivery-expired');
             } finally { command('sms','accepted'); }
+        });
+
+        await probe(browser,'invalid phone, lost issue response, exact retry and OTP success feedback',async page=>{
+            await page.goto(fixture.account);
+            const root=page.locator('[data-ach-accounts]');
+            await q(root,'mobile').fill('invalid');
+            await q(root,'submit').click();
+            await q(root,'status').filter({hasText:/mobile/i}).waitFor();
+            assert.equal(await q(root,'status').getAttribute('data-feedback'),'error');
+            await screenshot(page,'invalid-mobile');
+            await q(root,'mobile').fill(phone(10));
+            let lost=false;
+            const handler=async route=>{
+                if(!lost&&new URLSearchParams(route.request().postData()||'').get('operation')==='issue'){
+                    lost=true;
+                    const response=await route.fetch();
+                    assert.equal(response.ok(),true);
+                    await route.abort('failed');
+                }else await route.continue();
+            };
+            await page.route('**/admin-ajax.php',handler);
+            await q(root,'submit').click();
+            await q(root,'status').filter({hasText:'The request result is uncertain.'}).waitFor();
+            assert.equal(await q(root,'status').getAttribute('data-feedback'),'warning');
+            assert.equal(await q(root,'submit').innerText(),'Retry request');
+            assert.equal(await q(root,'mobile').inputValue(),phone(10));
+            assert.equal(await q(root,'mobile').evaluate(e=>e.readOnly),true);
+            await screenshot(page,'issue-response-lost');
+            await page.unroute('**/admin-ajax.php',handler);
+            const record=fs.readFileSync(path.join(dir,'browser-otp.json'),'utf8');
+            await q(root,'submit').click();
+            await q(root,'code').waitFor();
+            assert.equal(fs.readFileSync(path.join(dir,'browser-otp.json'),'utf8'),record,'Exact issue retry generated another code');
+            await q(root,'code').fill(JSON.parse(record).code);
+            const destination=await root.getAttribute('data-return');
+            await duringRequest(page,req=>req.isNavigationRequest()&&req.method()==='GET'&&req.url()===destination,
+                ()=>q(root,'submit').click(),async()=>{
+                    await q(root,'success').waitFor({state:'visible'});
+                    assert.equal(await q(root,'success-title').innerText(),'Sign-in successful.');
+                    assert.equal(await q(root,'form').isVisible(),false);
+                    assert.equal(await page.locator('.ach-auth-methods').isVisible(),false);
+                    assert.equal(await q(root,'code').inputValue(),'');
+                    await screenshot(page,'otp-login-success');
+                });
+            await page.locator('.woocommerce-MyAccount-navigation').waitFor();
+        });
+
+        await probe(browser,'profile first binding needs no repeated password; established replacement needs existing proof',async page=>{
+            const account=JSON.parse(command('unbound-profile-fixture'));
+            const passwordUrl=new URL(fixture.account);passwordUrl.searchParams.set('ach_accounts_method','password');
+            async function openProfile(){
+                await page.goto(passwordUrl.href);
+                const form=page.locator('form[data-ach-native-method=password]');
+                await form.locator('[name=username]').fill(account.login);
+                await form.locator('[name=password]').fill(account.password);
+                await form.locator('button[type=submit]').click();
+                await page.locator('.woocommerce-MyAccount-navigation').waitFor();
+                await page.goto(fixture.profile);
+                return page.locator('[data-surface=profile]');
+            }
+            async function completeCode(root,number){
+                await q(root,'code').waitFor();
+                const record=JSON.parse(fs.readFileSync(path.join(dir,'browser-otp.json'),'utf8'));
+                assert.ok([number,'+98'+number.slice(1)].includes(record.mobile),'Wrong synthetic mobile proof destination');
+                await q(root,'code').fill(record.code);
+                await q(root,'submit').click();
+            }
+            let root=await openProfile();
+            await q(root,'verify-profile').click();
+            assert.equal(await q(root,'password').isVisible(),false);
+            await q(root,'mobile').fill(phone(11));
+            await screenshot(page,'profile-first-bind');
+            await q(root,'submit').click();
+            await completeCode(root,phone(11));
+            await q(root,'success').waitFor();
+            assert.equal(await q(root,'success-title').innerText(),'Mobile number verified.');
+            await screenshot(page,'profile-first-bind-success');
+            await page.context().clearCookies();
+            root=await openProfile();
+            await q(root,'change').click();
+            assert.equal(await q(root,'mobile').isVisible(),false,'Replacement should first verify the existing number');
+            assert.equal(await q(root,'password').isVisible(),false,'Default replacement should use existing mobile proof');
+            await q(root,'submit').click();
+            await completeCode(root,phone(11));
+            await q(root,'mobile').waitFor({state:'visible'});
+            assert.equal(await q(root,'password').isVisible(),false);
+            await q(root,'mobile').fill(phone(13));
+            await screenshot(page,'profile-replacement-after-proof');
+            await q(root,'submit').click();
+            await completeCode(root,phone(13));
+            await q(root,'success').waitFor();
+            await q(root,'success-profile').click();
+            await q(root,'change').waitFor();
+            assert.ok((await q(root,'current').innerText()).includes(phone(13).slice(-4)));
         });
 
         await probe(browser,'native mobile password alias and accessible in-field visibility',async page=>{
@@ -438,7 +546,15 @@ async function changeWithPassword(root) {
             await password.fill('');
             await screenshot(page,'native-password-filled');
             await password.fill(alias.password);
-            await form.locator('button[type=submit]').click();
+            const shell=page.locator('[data-ach-auth-shell]');
+            const destination=await shell.getAttribute('data-ach-return');
+            await duringRequest(page,req=>req.isNavigationRequest()&&req.method()==='GET'&&req.url()===destination,
+                ()=>form.locator('button[type=submit]').click(),async()=>{
+                    await q(shell,'success').waitFor({state:'visible'});
+                    assert.equal(await q(shell,'success').locator('strong').innerText(),'Sign-in successful.');
+                    assert.equal(await form.count(),0,'Stale native credential form retained');
+                    await screenshot(page,'native-login-success');
+                });
             await page.locator('.woocommerce-MyAccount-navigation').waitFor();
             await page.goto(fixture.profile);
             assert.equal(await page.locator('[name=account_email]').inputValue(),alias.email,'Wrong native account signed in');

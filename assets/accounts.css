@@ -91,10 +91,31 @@
     text-decoration:none; text-underline-offset:.2em;
 }
 .ach-accounts .ach-accounts-native:hover,.ach-accounts .ach-accounts-native:focus-visible,
-.ach-accounts .ach-accounts-link:hover,.ach-accounts .ach-accounts-link:focus-visible { text-decoration:underline; }
-.ach-accounts [data-ach-status]:empty { display:none; }
-.ach-accounts [data-ach-status][data-error="1"] {
-    border-inline-start:.2rem solid #b42318; padding-inline-start:.65rem; overflow-wrap:anywhere;
+.ach-accounts button.ach-accounts-link:not(:disabled):hover,.ach-accounts button.ach-accounts-link:focus-visible,
+.ach-accounts-dialog button.ach-accounts-link:not(:disabled):hover,.ach-accounts-dialog button.ach-accounts-link:focus-visible { text-decoration:underline; }
+/* Feedback is independent of the active theme's button/accent palette.
+   Text conveys the result; color is an additional cue, never its only meaning. */
+.ach-accounts [data-ach-status]:empty,
+.ach-accounts [data-ach-recovery-status]:empty,
+.ach-accounts [data-ach-success-message]:empty { display:none; }
+.ach-accounts [data-feedback="error"],
+.ach-accounts [data-feedback="warning"],
+.ach-accounts [data-feedback="success"],
+.ach-auth-progress[data-feedback="error"],
+.ach-auth-progress[data-feedback="warning"] {
+    border-inline-start:3px solid var(--ach-feedback-border);
+    background:var(--ach-feedback-bg); color:var(--ach-feedback-text);
+    padding:.65rem .75rem; border-radius:.4rem; text-align:start;
+    overflow-wrap:anywhere;
+}
+.ach-accounts [data-feedback="error"], .ach-auth-progress[data-feedback="error"] {
+    --ach-feedback-border:#b42318; --ach-feedback-bg:#fef2f2; --ach-feedback-text:#8a211b;
+}
+.ach-accounts [data-feedback="warning"], .ach-auth-progress[data-feedback="warning"] {
+    --ach-feedback-border:#a15c07; --ach-feedback-bg:#fffbeb; --ach-feedback-text:#854d0e;
+}
+.ach-accounts [data-feedback="success"] {
+    --ach-feedback-border:#13784b; --ach-feedback-bg:#ecfdf3; --ach-feedback-text:#11643e;
 }
 .ach-accounts :focus-visible, .ach-accounts-dialog :focus-visible, .ach-auth-shell :focus-visible {
     outline:2px solid var(--ach-accent,currentColor); outline-offset:3px;
@@ -113,6 +134,10 @@
     margin:1rem 0;
 }
 .ach-accounts-dialog::backdrop { background:rgba(0,0,0,.45); }
+.ach-accounts-dialog > button.ach-accounts-link[data-ach-popup-close] {
+    display:block; margin-inline-start:auto; padding-inline:.65rem;
+    border-radius:var(--ach-radius,.4rem);
+}
 .ach-accounts-dialog .ach-accounts { border:0; padding:.5rem; margin:0; inline-size:100%; }
 .ach-accounts-recovery { margin-block-start:1rem; border-block-start:1px solid color-mix(in srgb,currentColor 18%,transparent); padding-block-start:.75rem; }
 .ach-accounts-recovery summary { cursor:pointer; font-weight:600; }
@@ -184,11 +209,11 @@ body.ach-auth-body {
     display:flex; flex-wrap:wrap; justify-content:center; gap:.7rem 1rem;
     margin-block-start:1.25rem; font-size:.92em;
 }
+.ach-auth-methods[hidden] { display:none!important; }
 .ach-auth-methods a { text-align:center; color:inherit; font-weight:500; text-decoration:none; min-block-size:2rem; }
 .ach-auth-methods a:hover,.ach-auth-methods a:focus-visible { text-decoration:underline; text-underline-offset:.2em; }
 .ach-auth-legal a { color:inherit; text-decoration:underline; text-underline-offset:.2em; }
 .ach-auth-progress { text-align:center; overflow-wrap:anywhere; }
-.ach-auth-progress[data-error="1"] { text-align:start; border-inline-start:3px solid #b42318; padding-inline-start:.65rem; }
 .ach-auth-shell[aria-busy="true"] .ach-auth-progress:not([data-error="1"])::before,
 [data-ach-embedded][aria-busy="true"] .ach-auth-progress:not([data-error="1"])::before,
 .ach-accounts form[aria-busy="true"] .ach-accounts-primary::before,
@@ -199,14 +224,21 @@ body.ach-auth-body {
     animation:ach-spin .8s linear infinite;
 }
 @keyframes ach-spin { to { transform:rotate(360deg); } }
+/* Only actual same-document method replacement enters; initial content is
+   immediately visible. Motion is decorative and never delays interaction. */
+@media(prefers-reduced-motion:no-preference) {
+    .ach-method-enter { animation:ach-method-in .14s ease-out; }
+}
+@keyframes ach-method-in { from { opacity:.78; } to { opacity:1; } }
+
 @media(prefers-reduced-motion:reduce) {
     .ach-auth-progress::before, .ach-accounts .ach-accounts-primary::before { animation:none!important; }
 }
-.ach-auth-message, .ach-auth-shell [data-ach-status][data-error="1"] {
+.ach-auth-message {
     background:#fef2f2; border-inline-start:3px solid #b42318; color:#8a211b;
     padding:.75rem; border-radius:.4rem; overflow-wrap:anywhere;
 }
-.ach-auth-notice { border-inline-start:3px solid #13784b; padding-inline-start:.65rem; }
+.ach-auth-notice { border-inline-start:3px solid currentColor; padding-inline-start:.65rem; }
 
 /* Compact native-flow row; no independent full-width card. */
 .ach-accounts.ach-checkout-verification {
@@ -218,13 +250,11 @@ body.ach-auth-body {
 .ach-checkout-verification h2 { font:inherit; font-weight:600; margin-block:0 .25rem; }
 .ach-checkout-verification [data-ach-form] { margin-block:.5rem; }
 .ach-checkout-verification [data-ach-status] { overflow-wrap:anywhere; }
-.ach-checkout-verification [data-error="1"] { color:inherit; }
 .ach-checkout-verification [data-ach-success] {
     display:flex; flex-wrap:wrap; justify-content:flex-start; align-items:center; text-align:start; padding:.25rem 0;
 }
 .ach-checkout-verification .ach-success-mark { inline-size:1.5rem; block-size:1.5rem; font-size:1rem; border-width:1px; }
 .ach-checkout-verification [data-ach-success-message] { flex-basis:100%; margin:0; }
-.ach-checkout-verification [data-ach-success-message]:empty { display:none; }
 @media(max-width:420px) {
     .ach-auth-page { align-items:start; padding-block-start:clamp(1rem,9vh,4rem); }
     .ach-auth-shell { padding:1.15rem; }

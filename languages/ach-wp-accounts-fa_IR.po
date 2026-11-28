@@ -1054,6 +1054,9 @@ msgstr "درخواست نامعتبر است. دوباره شروع کنید."
 msgid "The request result is uncertain. Continue to check your account before trying again."
 msgstr "نتیجه درخواست مشخص نیست. پیش از تلاش مجدد، وضعیت حساب را بررسی کنید."
 
+msgid "The request result is uncertain. Retry the same request before requesting a new code."
+msgstr "نتیجه درخواست مشخص نیست. پیش از درخواست کد جدید، همان درخواست را دوباره بررسی کنید."
+
 msgid "The requested account operation could not be completed. Check the error code and field."
 msgstr "عملیات درخواستی کامل نشد. کد خطا و فیلد مربوط را بررسی کنید."
 

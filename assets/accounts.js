@@ -34,6 +34,14 @@
         return result.data;
     }
 
+    // A shared presentation contract: uncertainty is not a definite failure,
+    // and an accepted request is not proof of its final outcome.
+    function setFeedback(node, message, state = 'neutral') {
+        node.dataset.feedback = state;
+        node.dataset.error = state === 'error' ? '1' : '0';
+        if (node.textContent !== message) node.textContent = message;
+    }
+
     function setPasswordVisibility(input, visibility, show) {
         const start = input.selectionStart, end = input.selectionEnd, direction = input.selectionDirection;
         const type = show ? 'text' : 'password';
@@ -256,12 +264,11 @@
             if (allowed) root.hidden = true;
             else if (message) {
                 if(verified){
-                    successState('');
-                    get('success-title').textContent=strings.profile_saved;
+                    successState('',{title:strings.profile_saved});
                 }else clearSuccess();
                 get('cancel').hidden=false;
                 reveal();
-                announce(message, !verified);
+                announce(message, verified ? 'neutral' : 'error');
             }
             action?.resolve(allowed);
         }
@@ -443,7 +450,7 @@
                 if(!model?.authenticated||!model.account_mobile||pending||refreshing)return;
                 if(kind==='blocks'){
                     const state=stores(),action=state?.data.dispatch(state.wc.cartStore);
-                    if(typeof action?.setBillingAddress!=='function'){announce(strings.checkout_mismatch,true);return;}
+                    if(typeof action?.setBillingAddress!=='function'){announce(strings.checkout_mismatch, 'error');return;}
                     action.setBillingAddress({...state.cart.getCustomerData().billingAddress,phone:model.account_mobile});
                 }else{
                     const input=classicForm()?.querySelector('[name="billing_phone"]');
@@ -540,10 +547,7 @@
             }
         }
 
-        const announce = (message, error = false) => {
-            status.textContent = message;
-            status.dataset.error = error ? '1' : '0';
-        };
+        const announce = (message, state = 'neutral') => setFeedback(status, message, state);
         const setField = (field, input, visible, required = visible) => {
             field.hidden = !visible;
             input.disabled = !visible;
@@ -570,7 +574,7 @@
             resend.disabled = busy || seconds > 0;
             resend.textContent = strings.resend + (seconds ? ' (' + seconds + ')' : '');
             if (phase === 'code' && expiresAt > 0 && now >= expiresAt) {
-                announce(strings.expired, true);
+                announce(strings.expired, 'error');
                 submit.disabled = true;
             } else {
                 submit.disabled = busy;
@@ -625,10 +629,14 @@
                 input.disabled=true;input.required=false;clearPasswordInput(input);
             }
         }
+        function externalMethods() {
+            return surface==='login' ? root.closest('[data-ach-auth-shell],[data-ach-embedded]')?.querySelector(':scope > .ach-auth-methods') : null;
+        }
         function clearSuccess() {
             get('success').hidden=true;
             get('success-continue').hidden=true;
             get('title').hidden=false;desc.hidden=false;
+            const methods=externalMethods();if(methods)methods.hidden=false;
         }
         function hideMethods() {
             for(const name of ['recover','reset','native-link','change','password-change','verify-profile','enroll','cancel-profile','retry']){
@@ -696,13 +704,18 @@
             clearPassword();
             setField(get('code-field'), code, phase === 'code');
             get('masked').textContent = masked;
-            current.hidden = true;
-            desc.textContent = phase === 'failed' ? strings.failed : strings.sent;
+            current.hidden = phase !== 'failed' || !masked;
+            current.querySelector('bdi').textContent = masked;
+            get('identity-icon').textContent = '';
+            desc.hidden = result.state !== 'accepted';
+            desc.textContent = result.state === 'accepted' ? strings.sent : '';
             submit.hidden = phase === 'failed';
             submit.textContent = checkout ? strings.verify_pay : purpose==='password_reset'?strings.reset_code:strings.continue;
             edit.hidden = purpose === 'step_up';
             resend.hidden = false;
-            announce(result.state === 'uncertain' ? strings.uncertain : '');
+            if (result.state === 'failed') announce(strings.failed, 'error');
+            else if (result.state === 'uncertain') announce(strings.uncertain, 'warning');
+            else announce('');
             stopTimer();
             timer = window.setInterval(updateTimer, 1000);
             updateTimer();
@@ -717,7 +730,7 @@
             edit.hidden=true;resend.hidden=true;current.hidden=true;
             if(phase==='profile_fields'){
                 if(!checkout)setTitle(strings.profile_required);
-                desc.textContent=strings.profile_required;get('profile-fields').hidden=false;
+                desc.hidden=!checkout;desc.textContent=checkout?strings.profile_required:'';get('profile-fields').hidden=false;
                 for(const node of root.querySelectorAll('[data-ach-name-field]')){
                     const field=result.fields?.[node.dataset.achNameField],input=node.querySelector('input');
                     node.hidden=!field;input.disabled=!field;input.required=field==='required'&&!checkout;
@@ -726,22 +739,23 @@
                 submit.textContent=checkout?strings.verify_pay:strings.continue;
                 root.querySelector('[data-ach-name]:not(:disabled)')?.focus();
             }else{
-                setTitle(strings.new_password);desc.textContent=strings.new_password;get('reset-fields').hidden=false;
+                setTitle(strings.new_password);desc.hidden=true;desc.textContent='';get('reset-fields').hidden=false;
                 for(const input of [get('reset-new'),get('reset-confirm')]){input.disabled=false;input.required=true;}
                 submit.textContent=strings.new_password;get('reset-new').focus();
             }
             announce('');
         }
 
-        function successState(message, {redirect=false,reset=false}={}) {
+        function successState(message, {redirect=false,reset=false,title=strings.success_title}={}) {
             stopTimer();hideMethods();clearContinuations();
             phase='success';ticket='';proof='';clearCredentials();
             form.hidden=true;get('title').hidden=true;desc.hidden=true;current.hidden=true;
+            const methods=externalMethods();if(methods)methods.hidden=true;
             if(get('recovery'))get('recovery').hidden=true;
             if(get('cancel'))get('cancel').hidden=true;
             announce('');
             const success=get('success');
-            get('success-title').textContent=strings.success_title;
+            get('success-title').textContent=title;
             get('success-message').textContent=message;
             success.hidden=false;success.focus();
             const link=get('success-continue');
@@ -785,10 +799,14 @@
                 setField(get('password-field'), password, false);
                 clearPassword();
                 edit.hidden = purpose === 'step_up';
+                if(error.code==='network'){
+                    announce(strings.issue_uncertain,'warning');
+                    return;
+                }
             }
             if (error.code === 'existing_account_required' && capabilities().first_link) {
                 mode('recover', { focus: true });
-                announce(error.message, true);
+                announce(error.message, 'error');
                 return;
             }
             if (error.code === 'identity_changed' || error.code === 'invalid_context' || (['profile_fields','reset_fields'].includes(phase)&&error.code==='invalid_proof')) {
@@ -797,7 +815,7 @@
                 submit.hidden = true;
                 resend.hidden = true;
             }
-            announce(error.message || strings.unavailable, true);
+            announce(error.message || strings.unavailable, 'error');
         }
 
         async function completeOutcome(result) {
@@ -806,7 +824,7 @@
                 continuationMode(result);return;
             }
             if(result.outcome==='password_reset'){
-                successState(strings.reset_done,{reset:true});return;
+                successState('',{reset:true,title:strings.reset_done});return;
             }
             if(surface==='profile'){
                 if(profileIntent==='change' && purpose==='step_up'){
@@ -815,12 +833,12 @@
                 if(profileIntent==='enroll' && purpose==='step_up'){
                     profileIntent='';await load();get('recovery').open=true;get('recovery').querySelector('summary').focus();return;
                 }
-                profileIntent='';successState(strings.profile_saved);return;
+                profileIntent='';successState('',{title:strings.profile_saved});return;
             }
             if(checkout){
-                successState(strings.success);
+                successState('',{title:strings.profile_saved});
                 await confirmPayment(true);
-            }else successState(strings.success,{redirect:true});
+            }else successState('',{redirect:true,title:strings.sign_in_success});
         }
         async function submitFlow(event) {
             event.preventDefault();
@@ -828,7 +846,7 @@
             if (checkout) {
                 for (const input of [mobile,login,password,code,...root.querySelectorAll('[data-ach-name]')]) {
                     if (!input.disabled && input.dataset.achRequired === '1' && !input.value.trim()) {
-                        input.focus();announce(strings.required,true);return;
+                        input.focus();announce(strings.required, 'error');return;
                     }
                 }
             }
@@ -862,7 +880,7 @@
                 }
                 if(phase==='reset_fields'&&error.code==='network'){
                     clearContinuations();ticket='';proof='';form.hidden=true;get('retry').hidden=false;
-                    announce(strings.reset_uncertain,true);return;
+                    announce(strings.reset_uncertain, 'warning');return;
                 }
                 failure(error);
             } finally {
@@ -915,7 +933,7 @@
             const button = target.querySelector('button[type="submit"]');
             if (button.disabled) return;
             const output = get('recovery-status');
-            output.textContent = '';
+            setFeedback(output, '');
             button.disabled = true;
             target.setAttribute('aria-busy', 'true');
             try {
@@ -931,8 +949,10 @@
                     values = { new_password: next.value, confirmation: confirm.value };
                 }
                 const result = await request(operation, values);
-                output.textContent = result.outcome === 'already_confirmed' ? strings.email_confirmed
-                    : operation === 'recovery_email' ? strings.email_requested : strings.password_saved;
+                const confirmed = result.outcome === 'already_confirmed' || operation === 'recovery_password';
+                setFeedback(output, result.outcome === 'already_confirmed' ? strings.email_confirmed
+                    : operation === 'recovery_email' ? strings.email_requested : strings.password_saved,
+                    confirmed ? 'success' : 'neutral');
                 if (operation === 'recovery_password') {
                     clearPasswordInput(get('new-password'));
                     clearPasswordInput(get('confirm-password'));
@@ -941,7 +961,7 @@
                     }
                 }
             } catch (error) {
-                output.textContent = error.message || strings.unavailable;
+                setFeedback(output, error.message || strings.unavailable, 'error');
             } finally {
                 button.disabled = false;
                 target.setAttribute('aria-busy', 'false');
@@ -989,7 +1009,7 @@
                     if(surface==='profile'){profileView();return;}
                 } else if (surface !== 'profile') mode(initialPurpose);
             } catch (error) {
-                announce(error.message || strings.unavailable, true);
+                announce(error.message || strings.unavailable, 'error');
                 get('retry').hidden = false;
             }
         }
@@ -1068,15 +1088,16 @@
         for(const root of shell.querySelectorAll('[data-ach-accounts]'))controllers.get(root)?.clearCredentials();
         for(const form of shell.querySelectorAll('form[data-ach-native-method]'))clearNativeCredentials(form);
     }
-    function shellMessage(shell,message,error=false){
+    function shellMessage(shell,message,state='neutral'){
         let notice=shell.querySelector('[data-ach-navigation-status]');
         if(!notice){
             notice=document.createElement('p');notice.dataset.achNavigationStatus='1';
             notice.setAttribute('role','status');notice.className='ach-auth-progress';
-            shell.prepend(notice);
+            const brand=shell.querySelector(':scope > .ach-auth-brand');
+            if(brand)brand.after(notice);else shell.prepend(notice);
         }
-        notice.dataset.error=error?'1':'0';
-        notice.hidden=!message;notice.textContent=message;
+        setFeedback(notice,message,state);
+        notice.hidden=!message;
     }
     function shellStrings(shell){
         try{return {...JSON.parse(shell.dataset.achStrings||'{}'),...JSON.parse(shell.querySelector('[data-ach-accounts]')?.dataset.strings||'{}')};}
@@ -1125,6 +1146,7 @@
         const mobile=shell.querySelector('[data-ach-mobile]'),login=shell.querySelector('[data-ach-login],input[autocomplete="username"]');
         if(mobile&&draft.mobile)mobile.value=draft.mobile;
         if(login&&draft.login&&!login.value)login.value=draft.login;
+        shell.querySelector('.ach-accounts')?.classList.add('ach-method-enter');
         const title=shell.querySelector('h2');
         if(title){title.tabIndex=-1;title.focus({preventScroll:true});}
         return shell;
@@ -1154,7 +1176,7 @@
         const draft=preserveDraft(shell),strings=shellStrings(shell),embedded=shell.hasAttribute('data-ach-embedded');
         const original=shell;
         navigations.add(shell);shell.setAttribute('aria-busy','true');syncPopupDismissal(shell);
-        shellMessage(shell,strings.checking||'…');
+        shellMessage(shell,body?'':(strings.checking||'…'));
         if(form){
             form.setAttribute('aria-busy','true');
             form.querySelectorAll('button[type="submit"]').forEach(button=>{button.disabled=true;});
@@ -1192,7 +1214,7 @@
         }catch(_){
             // An uncertain native POST is not retried. Offer a deliberate
             // safe GET to reconcile session or return to the form.
-            shellMessage(shell,body?(strings.native_uncertain||strings.network):(strings.network||'…'),true);
+            shellMessage(shell,body?(strings.native_uncertain||strings.network):(strings.network||'…'),body?'warning':'error');
             // Do not offer another native POST from a stale uncertain form.
             if(body&&form)form.hidden=true;
             const notice=shell.querySelector('[data-ach-navigation-status]');
