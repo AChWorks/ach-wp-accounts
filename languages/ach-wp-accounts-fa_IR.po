@@ -319,6 +319,9 @@ msgstr "ثبت‌نام با ایمیل"
 msgid "Email registration requiring a native password setup link is unavailable while email password reset is disabled."
 msgstr "ثبت‌نام ایمیلی که به پیوند تعیین رمز بومی نیاز دارد، هنگام غیرفعال بودن بازیابی رمز با ایمیل در دسترس نیست."
 
+msgid "Email, username or mobile number"
+msgstr "ایمیل، نام کاربری یا شماره موبایل"
+
 msgid "Embedded"
 msgstr "درون صفحه"
 
@@ -399,6 +402,9 @@ msgstr "عمومی"
 
 msgid "Get verification code"
 msgstr "دریافت کد تأیید"
+
+msgid "Hide password"
+msgstr "پنهان کردن رمز عبور"
 
 msgid "History unavailable"
 msgstr "تاریخچه در دسترس نیست"
@@ -931,6 +937,9 @@ msgstr "ورود و بازیابی"
 msgid "Sign-in and registration"
 msgstr "ورود و ثبت‌نام"
 
+msgid "Sign-in successful."
+msgstr "ورود موفق بود."
+
 msgid "Site logo"
 msgstr "لوگوی سایت"
 
@@ -1143,6 +1152,9 @@ msgstr "نام کاربری"
 
 msgid "Username for native sign-in:"
 msgstr "نام کاربری برای ورود با رمز عبور:"
+
+msgid "Username or mobile number"
+msgstr "نام کاربری یا شماره موبایل"
 
 msgid "Valid"
 msgstr "معتبر"

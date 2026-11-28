@@ -124,6 +124,7 @@ final class BrowserApi
         $managed = EmailRecovery::managed($id);
         return [
             'authenticated' => $id > 0,
+            'native_session' => $id > 0 && SessionProof::currentToken($id)!=='',
             'user_id' => $context === 'checkout' ? $id : 0,
             'qualified' => $context === 'checkout' ? CheckoutGate::qualified($mobile) : SessionProof::qualifies(),
             'account_mobile' => $context==='checkout' && $id>0 && SessionProof::currentToken($id)!=='' && $identity ? $identity->mobile : '',

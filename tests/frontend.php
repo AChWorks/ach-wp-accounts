@@ -74,6 +74,27 @@ frontCheck(AuthPage::method('account','password')==='mobile' && AuthPage::method
     AuthPage::secondaryUrl(home_url('/'))==='','Disabled methods remain visible');
 fixtureFlag('allow_password_login',true);
 fixtureFlag('allow_email_registration',true);
+foreach ([[true,true,'reset-mobile'],[true,false,'reset-mobile'],[false,true,'reset-email'],[false,false,'mobile']] as [$mobileReset,$emailReset,$expected]) {
+    fixtureFlag('allow_mobile_password_reset',$mobileReset);
+    fixtureFlag('allow_email_password_reset',$emailReset);
+    frontCheck(AuthPage::method('account','forgot')===$expected,'Incorrect recovery default for enabled methods');
+    ob_start();
+    AuthPage::document('wp',home_url('/'),'forgot');
+    $recoveryHtml=ob_get_clean();
+    frontCheck(!str_contains($recoveryHtml,'Choose an available recovery method.'),'Redundant method selection rendered');
+    frontCheck(str_contains($recoveryHtml,'>Reset by email</a>')===($mobileReset&&$emailReset),'Email alternative mismatch');
+}
+fixtureFlag('allow_mobile_password_reset',true);
+fixtureFlag('allow_email_password_reset',true);
+$_GET=['ach_accounts_from'=>'password'];
+ob_start();
+AuthPage::document('wp',home_url('/'),'reset-email');
+$recoveryHtml=ob_get_clean();
+frontCheck(str_contains($recoveryHtml,'>Reset by mobile</a>') && str_contains($recoveryHtml,'ach_accounts_from=password') &&
+    str_contains($recoveryHtml,'>Sign in with password</a>'),'Recovery lost originating method or alternate mobile link');
+$_GET=[];
+fixtureFlag('allow_mobile_password_reset',false);
+
 frontCheck(str_contains(Frontend::shortcode(['display'=>'popup']),'<dialog'),'Popup does not reuse shared form');
 frontCheck(Frontend::localUrl('https://elsewhere.test/path','fallback')==='fallback' &&
     Frontend::localUrl('//elsewhere.test/path','fallback')==='fallback' &&

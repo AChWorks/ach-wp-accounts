@@ -401,7 +401,9 @@ final class AdminView
         $name=get_bloginfo('name');
         echo '<div class="ach-admin-preview" data-ach-style-preview data-context="standalone" data-ach-preview-selection="'.esc_attr(wp_json_encode($savedSelection)).'" data-ach-preview-media="'.esc_attr(wp_json_encode($media)).'" data-ach-preview-inherited="'.esc_attr(wp_json_encode($inherited)).'"><div class="ach-admin-preview-card">';
         echo '<div class="ach-admin-preview-brand" data-ach-preview-brand><img data-ach-preview-logo alt="'.esc_attr($name).'"'.($media['logo']!=='' ? ' src="'.esc_url($media['logo']).'"' : ' hidden').'><span data-ach-preview-name'.($media['logo']!==''?' hidden':'').'>'.esc_html($name).'</span></div>';
-        echo '<p><strong>'.esc_html__('Sign in or register','ach-wp-accounts').'</strong></p><label>'.esc_html__('Mobile number','ach-wp-accounts').'<input disabled dir="ltr" value="0912 ••• 1234"></label><p><button type="button" disabled data-ach-preview-primary>'.esc_html__('Get verification code','ach-wp-accounts').'</button></p></div></div>';
+        echo '<section class="ach-accounts ach-preview-content"><h2>'.esc_html__('Sign in or register','ach-wp-accounts').'</h2>'.
+            FormField::render(wp_unique_id('ach-preview-'),__('Mobile number','ach-wp-accounts'),['type'=>'tel','disabled'=>true,'value'=>'0912 ••• 1234'],'mobile').
+            '<button class="ach-accounts-primary" type="button" disabled data-ach-preview-primary>'.esc_html__('Get verification code','ach-wp-accounts').'</button></section></div></div>';
         self::checkbox('reset_appearance',__('Reset to inherited appearance','ach-wp-accounts'),($a['reset_appearance']??'0')==='1');
         self::endForm(__('Save changes','ach-wp-accounts'));
         echo '</section>';

@@ -252,35 +252,28 @@ final class Frontend
             <?php endif; ?>
             <?php if ($checkoutKind !== ''): ?><div data-ach-form hidden><?php else: ?><form method="post" data-ach-form<?php if (!$initial): ?> hidden<?php endif; ?>><?php endif; ?>
                 <div data-ach-mobile-field>
-                    <label for="<?php echo esc_attr($id . '-mobile'); ?>"><?php esc_html_e('Mobile number', 'ach-wp-accounts'); ?></label>
-                    <input id="<?php echo esc_attr($id . '-mobile'); ?>" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" data-ach-mobile>
+                    <?php echo FormField::render($id.'-mobile',__('Mobile number','ach-wp-accounts'),['type'=>'tel','inputmode'=>'tel','autocomplete'=>'tel','data-ach-mobile'=>true],'mobile'); ?>
                 </div>
                 <div data-ach-login-field hidden>
-                    <label for="<?php echo esc_attr($id . '-login'); ?>"><?php echo esc_html(Settings::flag('allow_email_login') ? __('Email or username','ach-wp-accounts') : __('Username','ach-wp-accounts')); ?></label>
-                    <input id="<?php echo esc_attr($id . '-login'); ?>" type="text" autocomplete="username" data-ach-login disabled>
+                    <?php echo FormField::render($id.'-login',Settings::flag('allow_email_login')?__('Email or username','ach-wp-accounts'):__('Username','ach-wp-accounts'),['type'=>'text','autocomplete'=>'username','data-ach-login'=>true,'disabled'=>true],'identifier'); ?>
                 </div>
                 <div data-ach-password-field hidden>
-                    <label for="<?php echo esc_attr($id . '-password'); ?>"><?php echo esc_html($strings['password']); ?></label>
-                    <input id="<?php echo esc_attr($id . '-password'); ?>" type="password" autocomplete="current-password" data-ach-password disabled><button type="button" class="ach-accounts-link" data-ach-toggle-password aria-pressed="false"><?php esc_html_e('Show password','ach-wp-accounts'); ?></button>
+                    <?php echo FormField::render($id.'-password',$strings['password'],['type'=>'password','autocomplete'=>'current-password','data-ach-password'=>true,'disabled'=>true],'password',true); ?>
                 </div>
                 <div data-ach-code-field hidden>
-                    <label for="<?php echo esc_attr($id . '-code'); ?>"><?php esc_html_e('Verification code', 'ach-wp-accounts'); ?></label>
-                    <input id="<?php echo esc_attr($id . '-code'); ?>" type="text" inputmode="numeric" autocomplete="one-time-code" dir="ltr" maxlength="6" data-ach-code disabled>
+                    <?php echo FormField::render($id.'-code',__('Verification code','ach-wp-accounts'),['type'=>'text','inputmode'=>'numeric','autocomplete'=>'one-time-code','maxlength'=>6,'data-ach-code'=>true,'disabled'=>true],'code'); ?>
                     <p><bdi dir="ltr" data-ach-masked></bdi></p>
                 </div>
                 <div data-ach-profile-fields hidden>
                     <?php foreach (['first_name'=>__('First name','ach-wp-accounts'),'last_name'=>__('Last name','ach-wp-accounts')] as $field=>$label): ?>
                         <div data-ach-name-field="<?php echo esc_attr($field); ?>" hidden>
-                            <label for="<?php echo esc_attr($id.'-'.$field); ?>"><?php echo esc_html($label); ?></label>
-                            <input id="<?php echo esc_attr($id.'-'.$field); ?>" type="text" autocomplete="<?php echo $field==='first_name'?'given-name':'family-name'; ?>" data-ach-name="<?php echo esc_attr($field); ?>" disabled>
+                            <?php echo FormField::render($id.'-'.$field,$label,['type'=>'text','autocomplete'=>$field==='first_name'?'given-name':'family-name','data-ach-name'=>$field,'disabled'=>true],'name'); ?>
                         </div>
                     <?php endforeach; ?>
                 </div>
                 <div data-ach-reset-fields hidden>
-                    <label for="<?php echo esc_attr($id.'-reset-new'); ?>"><?php esc_html_e('New password','ach-wp-accounts'); ?></label>
-                    <input id="<?php echo esc_attr($id.'-reset-new'); ?>" type="password" autocomplete="new-password" data-ach-reset-new disabled>
-                    <label for="<?php echo esc_attr($id.'-reset-confirm'); ?>"><?php esc_html_e('Confirm new password','ach-wp-accounts'); ?></label>
-                    <input id="<?php echo esc_attr($id.'-reset-confirm'); ?>" type="password" autocomplete="new-password" data-ach-reset-confirm disabled>
+                    <?php echo FormField::render($id.'-reset-new',__('New password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-reset-new'=>true,'disabled'=>true],'password',true); ?>
+                    <?php echo FormField::render($id.'-reset-confirm',__('Confirm new password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-reset-confirm'=>true,'disabled'=>true],'password',true); ?>
                     <p><?php esc_html_e('Use at least 15 characters. No specific mix of characters is required.','ach-wp-accounts'); ?></p>
                 </div>
                 <button type="<?php echo $checkoutKind !== '' ? 'button' : 'submit'; ?>" class="button ach-accounts-primary" data-ach-submit<?php if ($initial): ?> disabled<?php endif; ?>><?php echo esc_html($strings['send']); ?></button>
@@ -310,16 +303,13 @@ final class Frontend
                     <summary><?php esc_html_e('Optional recovery options', 'ach-wp-accounts'); ?></summary>
                     <p><?php esc_html_e('Your mobile sign-in remains available. Add an email or password only if you want another way to access your account.', 'ach-wp-accounts'); ?></p>
                     <form method="post" data-ach-recovery-email hidden>
-                        <label for="<?php echo esc_attr($id . '-email'); ?>"><?php esc_html_e('Recovery email', 'ach-wp-accounts'); ?></label>
-                        <input id="<?php echo esc_attr($id . '-email'); ?>" type="email" autocomplete="email" data-ach-email required>
+                        <?php echo FormField::render($id.'-email',__('Recovery email','ach-wp-accounts'),['type'=>'email','autocomplete'=>'email','data-ach-email'=>true,'required'=>true],'email'); ?>
                         <button type="submit" class="button"><?php esc_html_e('Send confirmation link', 'ach-wp-accounts'); ?></button>
                     </form>
                     <form method="post" data-ach-recovery-password hidden>
                         <p><?php esc_html_e('Username for native sign-in:', 'ach-wp-accounts'); ?> <bdi data-ach-username dir="ltr"></bdi></p>
-                        <label for="<?php echo esc_attr($id . '-new-password'); ?>"><?php esc_html_e('New password', 'ach-wp-accounts'); ?></label>
-                        <input id="<?php echo esc_attr($id . '-new-password'); ?>" type="password" autocomplete="new-password" data-ach-new-password minlength="15" required>
-                        <label for="<?php echo esc_attr($id . '-confirm-password'); ?>"><?php esc_html_e('Confirm new password', 'ach-wp-accounts'); ?></label>
-                        <input id="<?php echo esc_attr($id . '-confirm-password'); ?>" type="password" autocomplete="new-password" data-ach-confirm-password required>
+                        <?php echo FormField::render($id.'-new-password',__('New password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-new-password'=>true,'minlength'=>15,'required'=>true],'password',true); ?>
+                        <?php echo FormField::render($id.'-confirm-password',__('Confirm new password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-confirm-password'=>true,'required'=>true],'password',true); ?>
                         <p><?php esc_html_e('Use at least 15 characters. No specific mix of characters is required.', 'ach-wp-accounts'); ?></p>
                         <button type="submit" class="button"><?php esc_html_e('Save password', 'ach-wp-accounts'); ?></button>
                     </form>

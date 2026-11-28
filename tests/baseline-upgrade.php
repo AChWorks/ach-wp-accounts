@@ -1,5 +1,5 @@
 <?php
-/** Exact stable v0.2.0 native updater regression, only in disposable fixture. */
+/** Exact stable v0.3.0 native updater regression, only in disposable fixture. */
 use ACh\WPAccounts\{Identity,Settings,Schema};
 $root=getenv('ACH_TEST_WP');$dir=getenv('ACH_TEST_DIR');
 if (!$root||!$dir||getenv('ACH_BASELINE_UPGRADE')!=='1') throw new RuntimeException('Run exact baseline fixture');
@@ -12,7 +12,7 @@ add_filter('pre_http_request',static fn()=>new WP_Error('fixture_no_network'),PH
 $file='ach-wp-accounts/ach-wp-accounts.php';
 $version=get_plugin_data(WP_PLUGIN_DIR.'/'.$file,false,false)['Version'];
 if (($argv[1]??'')==='prepare') {
-    baselineCheck($version==='0.2.0','Wrong stable baseline');
+    baselineCheck($version==='0.3.0','Wrong stable baseline');
     foreach ([$file,'woocommerce/woocommerce.php'] as $plugin) {
         $result=activate_plugin($plugin);
         baselineCheck(!is_wp_error($result),'Native activation failed');
@@ -30,10 +30,10 @@ if (($argv[1]??'')==='prepare') {
     ],Settings::read()['revision'],true);
     file_put_contents($dir.'/baseline-state.json',wp_json_encode(['id'=>$id,'order'=>$order->get_id(),'identity'=>get_object_vars($identity),
         'schema'=>(int)get_option(\ACh\WPAccounts\Lifecycle::VERSION_OPTION)]));
-    echo "Prepared exact v0.2.0 native user, verified identity, order and explicit settings.\n";
+    echo "Prepared exact v0.3.0 native user, verified identity, order and explicit settings.\n";
     exit;
 }
-baselineCheck(($argv[1]??'')==='verify'&&$version==='0.3.0','Wrong candidate');
+baselineCheck(($argv[1]??'')==='verify'&&$version==='0.4.0','Wrong candidate');
 $before=json_decode(file_get_contents($dir.'/baseline-state.json'),true,512,JSON_THROW_ON_ERROR);
 $user=get_userdata($before['id']);
 $order=wc_get_order($before['order']);
@@ -48,4 +48,4 @@ baselineCheck($s['checkout_reverify']===true && $s['checkout_required']===true &
     $s['providers']['kavenegar']['credentials']['api_key']==='fixture-update-secret' &&
     $s['appearance']===Settings::defaults()['appearance'],'Existing settings or new conservative defaults changed');
 baselineCheck(is_plugin_active($file) && (int)get_option(\ACh\WPAccounts\Lifecycle::VERSION_OPTION)===$before['schema'],'Lifecycle or schema changed');
-echo "PASS: exact v0.2.0 -> v0.3.0 native ZIP update; new process, preserved native user, password, order, identity, settings and opt-in defaults.\n";
+echo "PASS: exact v0.3.0 -> v0.4.0 native ZIP update; new process, preserved native user, password, order, identity, settings and opt-in defaults.\n";

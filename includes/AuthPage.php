@@ -12,6 +12,7 @@ final class AuthPage
 {
     private const METHOD = 'ach_accounts_method';
     private const RETURN = 'ach_accounts_return';
+    private const RECOVERY_ORIGIN = 'ach_accounts_from';
     private const CORE_FORM = 'ach_accounts_native_form';
     private static ?string $commerceCredentialError = null;
 
@@ -69,9 +70,19 @@ final class AuthPage
         return $context === 'account' && self::commerceAvailable() ? wc_get_page_permalink('myaccount') : wp_login_url();
     }
 
-    public static function url(string $context, string $return, string $method = 'mobile'): string
+    public static function url(string $context, string $return, string $method = 'mobile', string $from = ''): string
     {
-        return add_query_arg([self::RETURN=>Frontend::localUrl($return, Frontend::defaultRedirect()),self::METHOD=>$method],self::base($context));
+        $args = [self::RETURN=>Frontend::localUrl($return, Frontend::defaultRedirect()),self::METHOD=>$method];
+        if (in_array($method,['forgot','reset-mobile','reset-email'],true) && in_array($from,['mobile','password'],true)) {
+            $args[self::RECOVERY_ORIGIN]=$from;
+        }
+        return add_query_arg($args,self::base($context));
+    }
+
+    private static function recoveryOrigin(string $context): string
+    {
+        return self::value($_GET,self::RECOVERY_ORIGIN)==='password' && Capabilities::forContext($context)['password_login']
+            ? 'password' : 'mobile';
     }
 
     public static function secondaryUrl(string $return): string
@@ -84,8 +95,7 @@ final class AuthPage
     public static function method(string $context, string $requested): string
     {
         $cap=Capabilities::forContext($context);
-        $forgot=$cap['email_reset'] && $cap['mobile_reset'] ? 'forgot' :
-            ($cap['email_reset'] ? 'reset-email' : ($cap['mobile_reset'] ? 'reset-mobile' : 'mobile'));
+        $forgot=$cap['mobile_reset'] ? 'reset-mobile' : ($cap['email_reset'] ? 'reset-email' : 'mobile');
         return match ($requested) {
             'password' => $cap['password_login'] ? 'password' : 'mobile',
             'email' => $cap['email_registration'] ? 'email' : 'mobile',
@@ -196,6 +206,27 @@ final class AuthPage
         return is_string($source) && Frontend::localUrl($source,'') !== '';
     }
 
+    /** Only our ordinary, same-origin native password forms may use a mobile alias. */
+    public static function passwordIdentifierRequest(): string
+    {
+        if (!BrowserApi::enabled() || is_user_logged_in() ||
+            ($_SERVER['REQUEST_METHOD']??'GET')!=='POST' || !self::sameOriginPost() ||
+            wp_doing_ajax() || (defined('REST_REQUEST') && REST_REQUEST) ||
+            (defined('XMLRPC_REQUEST') && XMLRPC_REQUEST) || (defined('WP_CLI') && WP_CLI)) {
+            return '';
+        }
+        if (self::value($_POST,self::CORE_FORM)==='password' &&
+            isset($_POST['log'],$_POST['pwd']) && self::ordinaryCoreRequest() &&
+            wp_verify_nonce(self::value($_POST,'_ach_nonce'),'ach_accounts_public_password')) {
+            return trim(self::value($_POST,'log'));
+        }
+        if (self::value($_GET,self::METHOD)==='password' && isset($_POST['login'],$_POST['username'],$_POST['password']) &&
+            wp_verify_nonce(self::value($_REQUEST,'woocommerce-login-nonce') ?: self::value($_REQUEST,'_wpnonce'),'woocommerce-login')) {
+            return trim(self::value($_POST,'username'));
+        }
+        return '';
+    }
+
     public static function core(): void
     {
         if (!self::ordinaryCoreRequest()) { return; }
@@ -283,6 +314,8 @@ final class AuthPage
         if (!headers_sent()) { header('Referrer-Policy: no-referrer',true); }
         if ($method!=='native-reset') { $method = self::method($context,$method); }
         $cap=Capabilities::forContext($context);
+        $recovery=in_array($method,['reset-mobile','reset-email'],true);
+        $origin=self::recoveryOrigin($context);
         Frontend::assets();
         $name = (string)get_bloginfo('name');
         $logo = Appearance::logo();
@@ -308,9 +341,9 @@ final class AuthPage
         </head>
         <body <?php if ($context==='account') { body_class('ach-auth-body'); } else { echo 'class="ach-auth-body"'; } ?>>
         <main class="ach-auth-page">
-          <div class="ach-auth-shell" data-ach-auth-shell data-ach-return="<?php echo esc_url($return); ?>" data-ach-strings="<?php echo esc_attr(wp_json_encode(['checking'=>__('Checking…','ach-wp-accounts'),'network'=>__('Could not load this account method. Please try again.','ach-wp-accounts'),'native_uncertain'=>__('The request result is uncertain. Continue to check your account before trying again.','ach-wp-accounts'),'retry_status'=>__('Try again','ach-wp-accounts')])); ?>">
+          <div class="ach-auth-shell" data-ach-auth-shell data-ach-return="<?php echo esc_url($return); ?>" data-ach-context="<?php echo esc_attr($context); ?>" data-ach-endpoint="<?php echo esc_url(admin_url('admin-ajax.php','https')); ?>" data-ach-strings="<?php echo esc_attr(wp_json_encode(['checking'=>__('Checking…','ach-wp-accounts'),'network'=>__('Could not load this account method. Please try again.','ach-wp-accounts'),'native_uncertain'=>__('The request result is uncertain. Continue to check your account before trying again.','ach-wp-accounts'),'retry_status'=>__('Try again','ach-wp-accounts'),'signed_in'=>__('Sign-in successful.','ach-wp-accounts'),'success_continue'=>__('Continue to destination','ach-wp-accounts')])); ?>">
             <div class="ach-auth-brand">
-              <a class="ach-auth-back"<?php if ($method!=='mobile' && $method!=='native-reset'): ?> data-ach-method<?php endif; ?> href="<?php echo esc_url($method==='mobile'||$method==='native-reset'?$back:self::url($context,$return)); ?>" aria-label="<?php esc_attr_e('Back','ach-wp-accounts'); ?>"><span aria-hidden="true">←</span></a>
+              <a class="ach-auth-back"<?php if ($method!=='mobile' && $method!=='native-reset'): ?> data-ach-method<?php endif; ?> href="<?php echo esc_url($method==='mobile'||$method==='native-reset'?$back:self::url($context,$return,$recovery?$origin:'mobile')); ?>" aria-label="<?php esc_attr_e('Back','ach-wp-accounts'); ?>"><span aria-hidden="true">←</span></a>
               <a class="ach-auth-logo" href="<?php echo esc_url(home_url('/')); ?>">
                 <?php echo ($logo && wp_attachment_is_image($logo) ? wp_get_attachment_image($logo,'medium',false,['class'=>'ach-auth-image','alt'=>$name]) : '') ?: esc_html($name); ?>
               </a>
@@ -325,13 +358,6 @@ final class AuthPage
             if ($notice !== '') { echo '<p class="ach-auth-notice" role="status">'.esc_html($notice).'</p>'; }
             if ($method==='mobile' || $method==='reset-mobile') {
                 echo Frontend::render($context,'login',$return,'','', $method==='reset-mobile'?'password_reset':'login');
-            } elseif ($method==='forgot') {
-                echo '<section class="ach-accounts"><h2>'.esc_html__('Reset password','ach-wp-accounts').'</h2>';
-                echo '<p>'.esc_html__('Choose an available recovery method.','ach-wp-accounts').'</p>';
-                foreach (['reset-mobile'=>__('Reset by mobile','ach-wp-accounts'),'reset-email'=>__('Reset by email','ach-wp-accounts')] as $key=>$label) {
-                    printf('<a class="ach-accounts-native" data-ach-method href="%s">%s</a>',esc_url(self::url($context,$return,$key)),esc_html($label));
-                }
-                echo '</section>';
             } elseif ($method==='native-reset') {
                 echo '<section class="ach-accounts ach-auth-native">';
                 \WC_Shortcode_My_Account::lost_password();
@@ -340,11 +366,17 @@ final class AuthPage
                 if ($notice==='') { self::emailResetForm($context,$return); }
                 else {
                     echo '<section class="ach-accounts"><h2>'.esc_html__('Check your email','ach-wp-accounts').'</h2>';
-                    printf('<a class="ach-accounts-native" data-ach-method href="%s">%s</a></section>',esc_url(self::url($context,$return,'reset-email')),esc_html__('Request another link','ach-wp-accounts'));
+                    printf('<a class="ach-accounts-native" data-ach-method href="%s">%s</a></section>',esc_url(self::url($context,$return,'reset-email',$origin)),esc_html__('Request another link','ach-wp-accounts'));
                 }
             } else { self::nativeForm($context,$return,$method); }
             ?>
-            <?php if ($method!=='mobile' || $cap['password_login'] || $cap['email_registration']): ?>
+            <?php if ($recovery): ?>
+            <nav class="ach-auth-methods" aria-label="<?php esc_attr_e('Account access','ach-wp-accounts'); ?>">
+                <?php if ($method==='reset-mobile' && $cap['email_reset']): ?><a data-ach-method href="<?php echo esc_url(self::url($context,$return,'reset-email',$origin)); ?>"><?php esc_html_e('Reset by email','ach-wp-accounts'); ?></a><?php endif; ?>
+                <?php if ($method==='reset-email' && $cap['mobile_reset']): ?><a data-ach-method href="<?php echo esc_url(self::url($context,$return,'reset-mobile',$origin)); ?>"><?php esc_html_e('Reset by mobile','ach-wp-accounts'); ?></a><?php endif; ?>
+                <a data-ach-method href="<?php echo esc_url(self::url($context,$return,$origin)); ?>"><?php echo esc_html($origin==='password'?__('Sign in with password','ach-wp-accounts'):__('Sign in with mobile','ach-wp-accounts')); ?></a>
+            </nav>
+            <?php elseif ($method!=='mobile' || $cap['password_login'] || $cap['email_registration']): ?>
             <nav class="ach-auth-methods" aria-label="<?php esc_attr_e('Account access','ach-wp-accounts'); ?>">
             <?php if ($method !== 'mobile'): ?><a data-ach-method href="<?php echo esc_url(self::url($context,$return)); ?>"><?php esc_html_e('Sign in with mobile','ach-wp-accounts'); ?></a><?php endif; ?>
             <?php if ($method !== 'password' && $cap['password_login']): ?><a data-ach-method href="<?php echo esc_url(self::url($context,$return,'password')); ?>"><?php esc_html_e('Sign in with password','ach-wp-accounts'); ?></a><?php endif; ?>
@@ -370,9 +402,8 @@ final class AuthPage
         ?>
         <section class="ach-accounts ach-auth-native">
             <h2><?php esc_html_e('Reset password by email','ach-wp-accounts'); ?></h2>
-            <form method="post" data-ach-native-method="reset-email" data-ach-async="<?php echo apply_filters('ach_wp_accounts_async_native_forms',true,$context,'reset-email')?'1':'0'; ?>" action="<?php echo esc_url(self::url($context,$return,'reset-email')); ?>">
-                <label for="<?php echo esc_attr($id); ?>"><?php esc_html_e('Email or username','ach-wp-accounts'); ?></label>
-                <input id="<?php echo esc_attr($id); ?>" name="user_login" autocomplete="username" required>
+            <form method="post" data-ach-native-method="reset-email" data-ach-async="<?php echo apply_filters('ach_wp_accounts_async_native_forms',true,$context,'reset-email')?'1':'0'; ?>" action="<?php echo esc_url(self::url($context,$return,'reset-email',self::recoveryOrigin($context))); ?>">
+                <?php echo FormField::render($id,__('Email or username','ach-wp-accounts'),['type'=>'text','name'=>'user_login','autocomplete'=>'username','required'=>true],'identifier'); ?>
                 <?php do_action($context==='account'?'woocommerce_lostpassword_form':'lostpassword_form'); ?>
                 <?php wp_nonce_field('ach_accounts_public_reset-email','_ach_nonce'); ?>
                 <input type="hidden" name="<?php echo esc_attr(self::CORE_FORM); ?>" value="reset-email">
@@ -398,15 +429,14 @@ final class AuthPage
         <?php
         if ($commerce) { do_action($register ? 'woocommerce_register_form_start' : 'woocommerce_login_form_start'); }
         if ($username): ?>
-        <label for="<?php echo esc_attr($id.'-user'); ?>"><?php echo esc_html($register || !Settings::flag('allow_email_login') ? __('Username','ach-wp-accounts') : __('Email or username','ach-wp-accounts')); ?></label>
-        <input type="text" id="<?php echo esc_attr($id.'-user'); ?>" name="<?php echo esc_attr($commerce ? 'username' : ($register ? 'user_login' : 'log')); ?>" autocomplete="username" required>
+        <?php echo FormField::render($id.'-user',$register ? __('Username','ach-wp-accounts') : (Settings::flag('allow_email_login') ? __('Email, username or mobile number','ach-wp-accounts') : __('Username or mobile number','ach-wp-accounts')),
+            ['type'=>'text','name'=>$commerce?'username':($register?'user_login':'log'),'autocomplete'=>'username','required'=>true],'identifier'); ?>
         <?php endif; if ($register): ?>
-        <label for="<?php echo esc_attr($id.'-email'); ?>"><?php esc_html_e('Email address','ach-wp-accounts'); ?></label>
-        <input type="email" id="<?php echo esc_attr($id.'-email'); ?>" name="<?php echo $commerce ? 'email' : 'user_email'; ?>" autocomplete="email" dir="ltr" required>
+        <?php echo FormField::render($id.'-email',__('Email address','ach-wp-accounts'),
+            ['type'=>'email','name'=>$commerce?'email':'user_email','autocomplete'=>'email','required'=>true],'email'); ?>
         <?php endif; if ($password): ?>
-        <label for="<?php echo esc_attr($id.'-password'); ?>"><?php esc_html_e('Password','ach-wp-accounts'); ?></label>
-        <input type="password" id="<?php echo esc_attr($id.'-password'); ?>" name="<?php echo $commerce ? 'password' : 'pwd'; ?>" autocomplete="<?php echo $register ? 'new-password' : 'current-password'; ?>" required>
-        <button type="button" class="ach-accounts-link" data-ach-password-visibility="<?php echo esc_attr($id.'-password'); ?>" aria-pressed="false"><?php esc_html_e('Show password','ach-wp-accounts'); ?></button>
+        <?php echo FormField::render($id.'-password',__('Password','ach-wp-accounts'),
+            ['type'=>'password','name'=>$commerce?'password':'pwd','autocomplete'=>$register?'new-password':'current-password','required'=>true],'password',true); ?>
         <?php endif; if (!$register): ?>
         <label class="ach-accounts-remember"><input type="checkbox" name="rememberme" value="forever"> <?php esc_html_e('Remember Me'); ?></label>
         <?php endif;
@@ -423,7 +453,7 @@ final class AuthPage
         <button class="button ach-accounts-primary" type="submit" name="<?php echo $register ? 'register' : 'login'; ?>" value="1"><?php echo esc_html($register ? __('Register','ach-wp-accounts') : __('Sign in','ach-wp-accounts')); ?></button>
         <?php if ($commerce) { do_action($register ? 'woocommerce_register_form_end' : 'woocommerce_login_form_end'); } ?>
         </form>
-        <?php if (!$register && (Settings::flag('allow_email_password_reset') || Settings::flag('allow_mobile_password_reset'))): ?><p><a data-ach-method class="ach-accounts-native" href="<?php echo esc_url(self::url($context,$return,'forgot')); ?>"><?php esc_html_e('Forgot password?','ach-wp-accounts'); ?></a></p><?php endif; ?>
+        <?php if (!$register && (Settings::flag('allow_email_password_reset') || Settings::flag('allow_mobile_password_reset'))): ?><p><a data-ach-method class="ach-accounts-native" href="<?php echo esc_url(self::url($context,$return,'forgot','password')); ?>"><?php esc_html_e('Forgot password?','ach-wp-accounts'); ?></a></p><?php endif; ?>
         </section>
         <?php
     }

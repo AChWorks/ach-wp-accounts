@@ -58,6 +58,7 @@ final class AccountFlow
         $own = Identity::byUser($userId);
         $target = Identity::byMobile($mobile);
         $recovery = null;
+        $nativeFirstBinding = false;
         if ($purpose === 'recover') {
             $recovery = AccountPolicy::recoveryUser($login, $password);
             // First linking only. Do not authorize ownership by billing data
@@ -82,6 +83,8 @@ final class AccountFlow
             }
             if ($password !== '' || !AccountPolicy::canLinkWithoutPassword($userId, $own)) {
                 AccountPolicy::reauthenticate($userId, $password);
+            } else {
+                $nativeFirstBinding = $own === null;
             }
         } else {
             throw new VerificationError('invalid_context');
@@ -98,6 +101,7 @@ final class AccountFlow
             'own' => self::snapshot($own, $id, 'own'),
             'target' => self::snapshot($target, $id, 'target'),
             'expires' => time() + 600 + $this->verification->codeLifetime(),
+            'native_first_binding' => $nativeFirstBinding,
             'recovery_user' => $recovery?->ID ?? 0,
             'recovery_credential' => $recovery ? self::recoveryCredential($recovery) : '',
             'recovery_email_identifier' => $recovery && is_email($login) && strcasecmp($recovery->user_login,$login)!==0,
@@ -155,6 +159,13 @@ final class AccountFlow
         self::checkRecovery($data);
         $own = Identity::byUser(get_current_user_id());
         $target = Identity::byMobile($data['mobile']);
+        // A session-only first-link ticket must never outlive account
+        // eligibility or be promoted into a credential-replacement ticket.
+        if (!empty($data['native_first_binding']) &&
+            ($data['purpose'] !== 'link' || $own !== null ||
+                !AccountPolicy::canFirstBindInNativeSession(get_current_user_id()))) {
+            throw new VerificationError('identity_changed');
+        }
         if ($data['purpose']==='password_reset' &&
             (!Settings::flag('allow_mobile_password_reset') || !hash_equals($data['reset_authority']??'',self::resetSnapshot($target,$data['id'])))) {
             throw new VerificationError('identity_changed');

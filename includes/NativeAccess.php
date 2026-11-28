@@ -9,6 +9,8 @@ final class NativeAccess
     private static bool $reauthenticating = false;
     private static int $applicationUser = 0;
     private static bool $mobileReset = false;
+    // Only an identifier snapshot, not a credential or authentication grant.
+    private static array|false|null $passwordAlias = null;
     // Request-local contract flags; the Store API reference points to the
     // existing native request, cleared after its callback. No password copy.
     private static ?array $customerSignup = null;
@@ -59,6 +61,7 @@ final class NativeAccess
 
     public static function hooks(): void
     {
+        add_action('wp_authenticate',[self::class,'resolvePasswordAlias'],PHP_INT_MIN,1);
         add_filter('authenticate', static function ($result) {
             self::$applicationUser = 0;
             return $result;
@@ -87,11 +90,57 @@ final class NativeAccess
         return Settings::flag('allow_email_registration');
     }
 
+    /**
+     * Map a public password identifier before native authentication. Never
+     * authenticate a password here, claim possession, or consult billing meta.
+     */
+    public static function resolvePasswordAlias(string &$login): void
+    {
+        self::$passwordAlias = null;
+        if (self::$reauthenticating) { return; }
+        $submitted = AuthPage::passwordIdentifierRequest();
+        if ($submitted==='' || ($submitted!==trim($login) && sanitize_user($submitted)!==trim($login))) { return; }
+        try { $mobile=Mobile::normalize($submitted); }
+        catch (\InvalidArgumentException $error) { return; }
+        try {
+            $identity=Identity::byMobile($mobile);
+            if (!$identity) { return; } // A native numeric username remains a username.
+            $user=get_userdata((int)$identity->user_id);
+            $native=get_user_by('login',sanitize_user($submitted));
+            if (!$user instanceof \WP_User || !AccountPolicy::ordinary($user) ||
+                ($native instanceof \WP_User && $native->ID!==$user->ID)) {
+                self::$passwordAlias=false;
+                return;
+            }
+            self::$passwordAlias=['user'=>$user->ID,'mobile'=>$mobile,'revision'=>$identity->revision,'login'=>$user->user_login];
+            $login=$user->user_login;
+        } catch (VerificationError $error) {
+            self::$passwordAlias=false;
+        }
+    }
+
     /** Do not alter application-password, XML-RPC, CLI or existing-session authority. */
     public static function password(mixed $result, mixed $login, #[\SensitiveParameter] mixed $password): mixed
     {
         $machine = $result instanceof \WP_User && self::$applicationUser === $result->ID;
         self::$applicationUser = 0;
+        $alias=self::$passwordAlias;
+        self::$passwordAlias=null;
+        if ($alias===false) {
+            return new \WP_Error('invalid_credentials',__('Invalid credentials.','ach-wp-accounts'));
+        }
+        if (is_array($alias) && $result instanceof \WP_User) {
+            try {
+                $identity=Identity::byUser($alias['user']);
+                if ($machine || $result->ID!==$alias['user'] || $login!==$alias['login'] ||
+                    !AccountPolicy::ordinary($result) || !$identity ||
+                    $identity->mobile!==$alias['mobile'] || $identity->revision!==$alias['revision']) {
+                    throw new VerificationError('identity_changed');
+                }
+            } catch (VerificationError $error) {
+                return new \WP_Error('invalid_credentials',__('Invalid credentials.','ach-wp-accounts'));
+            }
+        }
         if (self::$reauthenticating && $machine) {
             return new \WP_Error('reauthentication_required');
         }

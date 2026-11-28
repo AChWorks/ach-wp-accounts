@@ -340,8 +340,8 @@ async function changeWithPassword(root) {
             // A password reset has its own purpose.
             await q(root,'edit').click();
             await q(root,'reset').click();
-            await dialog.getByText('Reset by mobile',{exact:true}).click();
             await dialog.locator('[data-initial-purpose=password_reset]').waitFor();
+            assert.equal(await dialog.getByText('Reset by email',{exact:true}).isVisible(),true);
             await q(root,'mobile').fill(phone(1));
             await q(root,'submit').click();
             await q(root,'code').waitFor();
@@ -404,6 +404,31 @@ async function changeWithPassword(root) {
             } finally { command('sms','accepted'); }
         });
 
+        await probe(browser,'native mobile password alias and accessible in-field visibility',async page=>{
+            const url=new URL(fixture.account);url.searchParams.set('ach_accounts_method','password');
+            await page.goto(url.href);
+            const form=page.locator('form[data-ach-native-method=password]');
+            const identifier=form.locator('[name=username]'),password=form.locator('[name=password]');
+            const eye=q(form,'password-visibility');
+            assert.equal(await identifier.getAttribute('dir'),'auto');
+            assert.equal(await form.locator('.ach-field label').first().textContent(),'Email, username or mobile number');
+            await identifier.fill(phone(1).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]));
+            await password.fill(fixture.password);
+            await password.evaluate(e=>e.setSelectionRange(3,6));
+            await eye.click();
+            assert.equal(await eye.getAttribute('aria-pressed'),'true');
+            assert.equal(await eye.getAttribute('aria-label'),'Hide password');
+            assert.equal(await password.getAttribute('type'),'text');
+            assert.deepEqual(await password.evaluate(e=>[e.selectionStart,e.selectionEnd]),[3,6]);
+            await eye.click();
+            assert.equal(await eye.getAttribute('aria-label'),'Show password');
+            await password.fill('');
+            await screenshot(page,'native-password-filled');
+            await password.fill(fixture.password);
+            await form.locator('button[type=submit]').click();
+            await page.locator('.woocommerce-MyAccount-navigation').waitFor();
+        });
+
         await probe(browser,'recovery methods follow the configured policies',async page=>{
             try {
                 command('policy','all-recovery-off');
@@ -434,6 +459,8 @@ async function changeWithPassword(root) {
                         await page.locator('[data-ach-mobile]').waitFor();
                         assert.equal(await page.locator('html').getAttribute('dir'),'rtl');
                         assert.equal(await page.locator('[data-ach-mobile]').getAttribute('dir'),'ltr');
+                        assert.equal(await page.locator('[data-ach-mobile]').evaluate(e=>getComputedStyle(e).textAlign),'left');
+                        assert.equal(await page.locator('.ach-field[data-ach-field-role=mobile] label').evaluate(e=>getComputedStyle(e).direction),'rtl');
                         await fits(page);
                         await screenshot(page,'rtl-'+width);
                     }

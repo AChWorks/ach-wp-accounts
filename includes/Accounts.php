@@ -151,9 +151,17 @@ final class AccountPolicy
         if (SessionProof::qualifies(SessionProof::LINK_FRESHNESS)) {
             return true;
         }
+        // First binding only: a valid native browser session is sufficient
+        // existing account authority for an ordinary account. Possession of
+        // the new number is still independently required by AccountFlow.
+        return $identity === null && self::canFirstBindInNativeSession($userId);
+    }
+
+    public static function canFirstBindInNativeSession(int $userId): bool
+    {
         $user = get_userdata($userId);
-        return $identity === null && $user instanceof \WP_User && self::ordinary($user) &&
-            SessionProof::recentNativeLogin($userId, SessionProof::LINK_FRESHNESS);
+        return $user instanceof \WP_User && self::ordinary($user) &&
+            SessionProof::currentToken($userId) !== '';
     }
 
     public static function registrationAllowed(string $context): bool

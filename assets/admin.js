@@ -155,7 +155,7 @@
             style.style.backgroundColor=background;style.style.color='';
             primary.style.backgroundColor=accent;primary.style.color=accent?foreground(accent):'';
             const r=/^\d+$/.test(radius)&&Number(radius)<=64?radius+'px':'';
-            style.style.setProperty('--ach-preview-radius',r);
+            style.style.setProperty('--ach-radius',r);
             const selection=reset?['inherit','0','0']:[val('logo_mode'),digits(val('logo_id')),digits(val('font_id'))];
             const mediaKey=JSON.stringify(selection);
             if(style.dataset.mediaKey===mediaKey)return;

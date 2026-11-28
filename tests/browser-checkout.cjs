@@ -35,7 +35,7 @@ async function paid(page,phone,email,priorUrl,selector='#place_order, .wc-block-
     const changed = page.locator(otpRoot+' [data-ach-status]');
     // A changed total/customer/cart may deliberately require confirmation.
     await page.waitForFunction(({url,root})=>location.href!==url ||
-        (document.querySelector(root+' [data-ach-status]')?.dataset.error==='1'),
+        (document.querySelector(root+' [data-ach-status]')?.textContent.includes('checkout has changed') || document.querySelector(root+' [data-ach-status]')?.dataset.error==='1'),
         {url:priorUrl,root:otpRoot},{timeout:20000}).catch(()=>{});
     if (page.url()===priorUrl) {
         const message=await changed.textContent();
@@ -292,6 +292,9 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         const before=page.url();
         await page.locator('#place_order').click();
         await page.locator(codeField).waitFor({state:'visible'});
+        assert.equal(await page.locator(otpRoot+' [data-ach-mobile]').isVisible(),false,'Duplicate native billing mobile rendered');
+        assert.equal(await page.locator(otpRoot).evaluate(e=>e.previousElementSibling?.querySelector('#billing_phone')!==null &&
+            e.previousElementSibling?.querySelector('#billing_phone')!==undefined),true,'Classic verification is not anchored to phone field');
         const sentCode=JSON.parse(fs.readFileSync(otpFile,'utf8')).code;
         await page.locator(codeField).fill((sentCode[0]==='0'?'1':'0')+sentCode.slice(1));
         await page.locator('[data-ach-submit]').click();
@@ -348,6 +351,9 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         await setFields(block,{...blockFields,'#billing-phone':blockMobile,'#email':blockEmail});
         const blockBefore=block.url();
         await block.locator('.wc-block-components-checkout-place-order-button').click();
+        await block.locator(codeField).waitFor({state:'visible'});
+        assert.equal(await block.locator(otpRoot+' [data-ach-mobile]').isVisible(),false,'Blocks rendered duplicate mobile');
+        assert.equal(await block.locator(otpRoot).evaluate(e=>!!e.closest('[data-ach-blocks-anchor]')),true,'Registered Blocks verification mount not used');
         await otp(block,blockMobile);
         const blockOrder=await paid(block,blockMobile,blockEmail,blockBefore);
         assert.equal(blockOrder.total,'25.00');
