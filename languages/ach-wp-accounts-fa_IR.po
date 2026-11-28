@@ -304,6 +304,9 @@ msgstr "مدت عملیات (میلی‌ثانیه)"
 msgid "Edit number"
 msgstr "ویرایش شماره"
 
+msgid "Effective email registration"
+msgstr "وضعیت مؤثر ثبت‌نام با ایمیل"
+
 msgid "Email address"
 msgstr "آدرس ایمیل"
 
@@ -549,6 +552,9 @@ msgstr "حساب کاربری"
 
 msgid "Native account recovery evidence was retained to preserve access."
 msgstr "اطلاعات لازم برای بازیابی بومی حساب جهت حفظ دسترسی نگه داشته شد."
+
+msgid "Native registration settings"
+msgstr "تنظیمات بومی ثبت‌نام"
 
 msgid "Native site registration"
 msgstr "ثبت‌نام بومی سایت"

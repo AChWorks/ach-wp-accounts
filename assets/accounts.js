@@ -1250,6 +1250,15 @@
             });
             dialog.addEventListener('close',dismissed);
         });
+        // Pointer activation must not blur the active password field before
+        // its selection is read. Keyboard activation retains button focus.
+        document.addEventListener('mousedown',event=>{
+            const button=event.target.closest('[data-ach-password-visibility]');
+            if(button && event.button===0 && !button.disabled &&
+                document.activeElement===document.getElementById(button.dataset.achPasswordVisibility)) {
+                event.preventDefault();
+            }
+        });
         document.addEventListener('click',event=>{
             const visibility=event.target.closest('[data-ach-password-visibility]');
             if(visibility){

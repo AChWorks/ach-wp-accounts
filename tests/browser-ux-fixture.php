@@ -64,6 +64,17 @@ switch($mode){
         }
         else throw new RuntimeException('Unknown fixture policy');
         update_option(Settings::OPTION,$settings,false);break;
+    case 'registration-summary':
+        $state=$argv[2]??'';
+        if(!in_array($state,['mixed','restore'],true))throw new RuntimeException('Unknown registration fixture state');
+        update_option('users_can_register',$state==='restore');
+        update_option('woocommerce_enable_myaccount_registration','yes');
+        update_option('woocommerce_enable_signup_and_login_from_checkout','yes');
+        update_option('woocommerce_registration_generate_password','no');
+        $settings['allow_email_registration']=true;
+        $settings['allow_password_login']=true;
+        $settings['allow_email_password_reset']=$state==='restore';
+        update_option(Settings::OPTION,$settings,false);break;
     case 'locale':
         $locale=$argv[2]??'';
         if(!in_array($locale,['','fa_IR'],true))throw new RuntimeException('Unknown locale');

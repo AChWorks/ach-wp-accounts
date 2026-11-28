@@ -37,13 +37,14 @@
 .ach-accounts .ach-field > input:not([type="hidden"]):not([type="checkbox"]) {
     grid-column:1; margin:0; min-block-size:2.5rem; min-inline-size:0;
     padding:.2rem 0 .35rem; border:0; border-radius:0; box-shadow:none;
-    color:inherit; background:transparent; text-align:start;
+    color:inherit; background:transparent; text-align:var(--ach-field-align,start);
 }
 .ach-accounts .ach-field > input:not([type="hidden"]):not([type="checkbox"]):focus { outline:none; box-shadow:none; }
-.ach-accounts .ach-field[data-ach-field-role="mobile"] input,
-.ach-accounts .ach-field[data-ach-field-role="email"] input { text-align:left; }
+.ach-accounts .ach-field[data-ach-field-role="mobile"],
+.ach-accounts .ach-field[data-ach-field-role="email"] { --ach-field-align:left; }
+.ach-accounts .ach-field[data-ach-field-role="code"] { --ach-field-align:center; }
 .ach-accounts .ach-field[data-ach-field-role="code"] input {
-    text-align:center; font-variant-numeric:tabular-nums; letter-spacing:.28em;
+    font-variant-numeric:tabular-nums; letter-spacing:.28em;
 }
 .ach-accounts .ach-field-eye {
     display:grid; place-items:center; inline-size:2.75rem; min-block-size:2.75rem;

@@ -312,30 +312,37 @@ final class AdminView
         echo '</section><section class="ach-admin-panel">';
         self::title(__('Native site registration','ach-wp-accounts'));
         self::paragraph(__('The selected account methods also respect native WordPress and WooCommerce registration settings.','ach-wp-accounts'));
-        $rows = [__('WordPress registration','ach-wp-accounts')=>self::state((bool)get_option('users_can_register'))];
+        $native = [__('WordPress registration','ach-wp-accounts')=>(bool)get_option('users_can_register')];
+        $effective = [__('WordPress','ach-wp-accounts')=>Capabilities::emailSignup('wp')];
         if (function_exists('WC')) {
-            $rows[__('WooCommerce My Account registration','ach-wp-accounts')] = self::state(get_option('woocommerce_enable_myaccount_registration')==='yes');
-            $rows[__('WooCommerce checkout registration','ach-wp-accounts')] = self::state(get_option('woocommerce_enable_signup_and_login_from_checkout')==='yes');
+            $native[__('WooCommerce My Account registration','ach-wp-accounts')] = get_option('woocommerce_enable_myaccount_registration')==='yes';
+            $native[__('WooCommerce checkout registration','ach-wp-accounts')] = get_option('woocommerce_enable_signup_and_login_from_checkout')==='yes';
+            $effective[__('My account','ach-wp-accounts')] = Capabilities::emailSignup('account');
+            $effective[__('Checkout with a supplied password','ach-wp-accounts')] = Capabilities::emailSignup('checkout',true,false);
+            $effective[__('Checkout with a generated password','ach-wp-accounts')] = Capabilities::emailSignup('checkout',true,true);
         } else {
-            $rows['WooCommerce'] = __('Not active','ach-wp-accounts');
+            $native['WooCommerce'] = null;
         }
-        echo '<dl class="ach-admin-metadata">';
-        foreach ($rows as $label=>$value) {
-            printf('<div><dt>%s</dt><dd>%s</dd></div>',esc_html($label),esc_html($value));
-        }
-        echo '</dl>';
-        foreach (['wp'=>__('WordPress','ach-wp-accounts'),'account'=>__('My account','ach-wp-accounts')] as $context=>$label) {
-            if ($context!=='wp' && !function_exists('WC')) { continue; }
-            self::paragraph($label.' — '.__('Email registration','ach-wp-accounts').': '.self::state(Capabilities::emailSignup($context)));
-        }
-        if (function_exists('WC')) {
-            self::paragraph(__('Checkout with a supplied password','ach-wp-accounts').': '.self::state(Capabilities::emailSignup('checkout',true,false)));
-            self::paragraph(__('Checkout with a generated password','ach-wp-accounts').': '.self::state(Capabilities::emailSignup('checkout',true,true)));
-        }
+        echo '<div class="ach-admin-registration" data-ach-registration-status>';
+        self::registrationStates('native',__('Native registration settings','ach-wp-accounts'),$native);
+        self::registrationStates('effective',__('Effective email registration','ach-wp-accounts'),$effective);
+        echo '</div>';
         if ($s['allow_email_registration'] && !$s['allow_email_password_reset']) {
             self::paragraph(__('Email registration requiring a native password setup link is unavailable while email password reset is disabled.','ach-wp-accounts'));
         }
         echo '</section>';
+    }
+
+    /** Read-only state pairs: do not duplicate the registration policy. */
+    private static function registrationStates(string $group,string $title,array $rows): void
+    {
+        echo '<section class="ach-admin-registration-group" data-ach-registration-group="'.esc_attr($group).'"><h3>'.esc_html($title).'</h3><dl>';
+        foreach ($rows as $label=>$enabled) {
+            $state=$enabled===null?'inactive':($enabled?'enabled':'disabled');
+            $value=$enabled===null?__('Not active','ach-wp-accounts'):self::state($enabled);
+            printf('<div><dt>%s</dt><dd data-state="%s">%s</dd></div>',esc_html($label),esc_attr($state),esc_html($value));
+        }
+        echo '</dl></section>';
     }
 
     private static function account(array $s): void

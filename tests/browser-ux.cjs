@@ -414,7 +414,8 @@ async function changeWithPassword(root) {
             assert.equal(await form.locator('.ach-field label').first().textContent(),'Email, username or mobile number');
             await identifier.fill(phone(1).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]));
             await password.fill(fixture.password);
-            await password.evaluate(e=>e.setSelectionRange(3,6));
+            await password.evaluate(e=>{e.focus();e.setSelectionRange(3,6);});
+            assert.deepEqual(await password.evaluate(e=>[e.selectionStart,e.selectionEnd]),[3,6]);
             await eye.click();
             assert.equal(await eye.getAttribute('aria-pressed'),'true');
             assert.equal(await eye.getAttribute('aria-label'),'Hide password');
@@ -422,6 +423,12 @@ async function changeWithPassword(root) {
             assert.deepEqual(await password.evaluate(e=>[e.selectionStart,e.selectionEnd]),[3,6]);
             await eye.click();
             assert.equal(await eye.getAttribute('aria-label'),'Show password');
+            await eye.focus();
+            await eye.press('Enter');
+            assert.equal(await password.getAttribute('type'),'text','Keyboard reveal failed');
+            assert.equal(await eye.evaluate(e=>e===document.activeElement),true,'Keyboard focus lost');
+            await eye.press('Space');
+            assert.equal(await password.getAttribute('type'),'password','Keyboard conceal failed');
             await password.fill('');
             await screenshot(page,'native-password-filled');
             await password.fill(fixture.password);
@@ -447,6 +454,51 @@ async function changeWithPassword(root) {
                 await page.locator('[data-ach-auth-shell]').getByText('Reset password by email',{exact:true}).waitFor();
                 await screenshot(page,'email-reset');
             } finally { command('policy','restore'); }
+        });
+
+        await probe(browser,'admin native and effective registration state groups reflow in both directions',async page=>{
+            command('registration-summary','mixed');
+            try {
+                await page.goto(base+'/wp-login.php?redirect_to='+encodeURIComponent(base+'/wp-admin/'));
+                await page.locator('#user_login').fill('fixture_admin');
+                await page.locator('#user_pass').fill('fixture-only-admin-password-123');
+                await page.locator('#wp-submit').click();
+                await page.waitForURL(/wp-admin/);
+                for(const locale of (process.env.ACH_TEST_PERSIAN==='1'?['','fa_IR']:[''])){
+                    command('locale',locale);
+                    for(const width of [1280,768,390,320]){
+                        await page.setViewportSize({width,height:900});
+                        await page.goto(base+'/wp-admin/admin.php?page=ach-wp-accounts');
+                        const summary=page.locator('[data-ach-registration-status]');
+                        await summary.waitFor({state:'visible'});
+                        const groups=summary.locator('[data-ach-registration-group]');
+                        assert.equal(await groups.count(),2);
+                        assert.deepEqual(await groups.nth(0).locator('dd').evaluateAll(a=>a.map(e=>e.dataset.state)),['disabled','enabled','enabled']);
+                        assert.deepEqual(await groups.nth(1).locator('dd').evaluateAll(a=>a.map(e=>e.dataset.state)),['disabled','enabled','enabled','disabled']);
+                        const layout=await summary.evaluate(e=>{
+                            const groups=[...e.querySelectorAll('[data-ach-registration-group]')];
+                            return {direction:getComputedStyle(e).direction,
+                                fits:e.scrollWidth<=e.clientWidth+1 && groups.every(g=>g.scrollWidth<=g.clientWidth+1),
+                                sideBySide:Math.abs(groups[0].getBoundingClientRect().top-groups[1].getBoundingClientRect().top)<2,
+                                pairs:[...e.querySelectorAll('dl > div')].every(row=>{
+                                    const [dt,dd]=row.children,a=dt.getBoundingClientRect(),b=dd.getBoundingClientRect();
+                                    return Math.abs(a.top-b.top)<2 && (a.right<=b.left+1 || b.right<=a.left+1);
+                                })};
+                        });
+                        assert.equal(layout.direction,locale?'rtl':'ltr');
+                        assert.ok(layout.fits&&layout.pairs,'Registration state row overflow or label/state overlap');
+                        if(width===1280)assert.ok(layout.sideBySide,'Desktop groups should be adjacent');
+                        if(width<=390)assert.ok(!layout.sideBySide,'Mobile groups should stack');
+                        if(process.env.ACH_UI_EVIDENCE_DIR&&[1280,390,320].includes(width)){
+                            fs.mkdirSync(process.env.ACH_UI_EVIDENCE_DIR,{recursive:true});
+                            await summary.screenshot({path:path.join(process.env.ACH_UI_EVIDENCE_DIR,'registration-'+(locale?'rtl':'ltr')+'-'+width+'.jpg'),type:'jpeg',quality:75});
+                        }
+                    }
+                }
+            } finally {
+                command('locale','');
+                command('registration-summary','restore');
+            }
         });
 
         if(process.env.ACH_TEST_PERSIAN==='1'){
