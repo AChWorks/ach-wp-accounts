@@ -1165,10 +1165,17 @@
             mode(model.can_link?'link':'step_up',{focus:true});
         });
         get('verify-profile').addEventListener('click',()=>{profileIntent='';mode(model.has_mobile?'step_up':'link',{focus:true});});
-        get('cancel-profile').addEventListener('click',()=>{
+        get('cancel-profile').addEventListener('click',async()=>{
             if(busy||disposed)return;
             const target=profileIntent==='enroll'?'enroll':profileIntent==='change'?'change':'verify-profile';
-            profileIntent='';profileView();
+            profileIntent='';
+            if(phase==='uncertain'){
+                // Dismissing a dispatched operation is not a rollback.
+                // Keep the unresolved presentation until native status is
+                // observed; never restore the pre-operation profile model.
+                await load();
+                if(disposed||phase!=='profile')return;
+            }else profileView();
             const control=get(target);
             if(control&&!control.hidden)control.focus();
             else if(!get('change').hidden)get('change').focus();

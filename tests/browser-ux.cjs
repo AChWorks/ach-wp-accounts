@@ -663,6 +663,73 @@ async function changeWithPassword(root) {
             });
         }
 
+        for(const initial of [true,false]){
+            for(const unavailable of [false,true]){
+                const label=(initial?'initial binding':'replacement')+(unavailable?' unavailable then current status':' current status');
+                await probe(browser,'presentation-only uncertain profile cancellation '+label,async page=>{
+                    const old=initial?{...presentationProfile,has_mobile:false,mobile_verified:false,
+                        qualified:false,recent_proof:false,masked_mobile:''}:
+                        {...presentationProfile,recent_proof:false,can_link:false};
+                    const observed={...presentationProfile,masked_mobile:'+98 912 *** 0200'};
+                    const responses=[old,'unavailable',...(unavailable?['unavailable']:[]),observed];
+                    const root=await stateView(page,'profile',{
+                        status:responses,
+                        start:[{ticket:'inert-fixture-ticket',masked_mobile:observed.masked_mobile}],
+                        issue:[{state:'accepted',expires_in:60,retry_after:2}],complete:['unavailable']
+                    });
+                    let eye;
+                    const field=q(root,'password');
+                    if(initial)await q(root,'verify-profile').click();
+                    else{
+                        await q(root,'change').click();
+                        await q(root,'password-change').click();
+                        eye=await visibleInertField(field);
+                    }
+                    await q(root,'mobile').fill('09120000200');
+                    await q(root,'submit').click();
+                    await q(root,'code').waitFor();
+                    await q(root,'code').fill('000000');
+                    await q(root,'submit').click();
+                    const status=q(root,'status'),cancel=q(root,'cancel-profile'),retry=q(root,'retry');
+                    const assertUnresolved=async()=>{
+                        await status.filter({hasText:'The verification result could not be confirmed'}).waitFor();
+                        assert.equal(await status.getAttribute('data-feedback'),'warning');
+                        for(const name of ['current','description','form','change','verify-profile','recovery','enroll','success']){
+                            assert.equal(await q(root,name).isVisible(),false,'Unresolved profile exposed '+name);
+                        }
+                        assert.equal(await retry.isVisible(),true);
+                        assert.equal(await retry.isEnabled(),true);
+                        assert.equal(await retry.evaluate(e=>e===document.activeElement),true);
+                    };
+                    await assertUnresolved();
+                    await cancel.click();
+                    // Await the read-only status refresh and settled UI.
+                    await page.waitForFunction(()=>window.fixtureStateCalls.status===3&&
+                        document.querySelector('[data-ach-accounts]').dataset.achBusy==='0');
+                    if(unavailable){
+                        await assertUnresolved();
+                        await retry.click();
+                        await page.waitForFunction(()=>window.fixtureStateCalls.status===4&&
+                            document.querySelector('[data-ach-accounts]').dataset.achBusy==='0');
+                    }
+                    await q(root,'current').waitFor({state:'visible'});
+                    assert.equal(await q(root,'current').locator('bdi').textContent(),observed.masked_mobile);
+                    assert.equal(await q(root,'identity-icon').getAttribute('data-verified'),'1');
+                    assert.equal(await q(root,'change').isVisible(),true);
+                    assert.equal(await status.textContent(),'');
+                    assert.equal(await retry.isVisible(),false);
+                    assert.equal(await cancel.isVisible(),false);
+                    if(!unavailable)assert.equal(await q(root,'change').evaluate(e=>e===document.activeElement),true);
+                    assert.equal(await q(root,'code').inputValue(),'');
+                    assert.equal(await field.inputValue(),'');
+                    assert.equal(await field.getAttribute('type'),'password');
+                    if(eye)await emptyMaskedField(field,eye);
+                    assert.deepEqual(await page.evaluate(()=>window.fixtureStateCalls),
+                        {status:unavailable?4:3,start:1,issue:1,complete:1});
+                });
+            }
+        }
+
         await probe(browser,'native mobile password alias and accessible in-field visibility',async page=>{
             const aliasMobile=phone(12);
             const alias=JSON.parse(command('password-alias-fixture',aliasMobile));
