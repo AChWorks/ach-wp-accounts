@@ -36,8 +36,24 @@
 
     function setPasswordVisibility(input, visibility, show) {
         const start = input.selectionStart, end = input.selectionEnd, direction = input.selectionDirection;
-        input.type = show ? 'text' : 'password';
-        if (start !== null && end !== null) input.setSelectionRange(start, end, direction || 'none');
+        const type = show ? 'text' : 'password';
+        const changed = input.type !== type;
+        const length = input.value.length;
+        input.type = type;
+        if (start !== null && end !== null) {
+            input.setSelectionRange(start, end, direction || 'none');
+            // Chromium can reset a focused password selection on the next
+            // rendering frame after a type change. Restore only that reset,
+            // without moving focus or retaining the credential in a closure.
+            if (changed && (start !== 0 || end !== 0) && document.activeElement === input) {
+                requestAnimationFrame(() => {
+                    if (document.activeElement === input && input.type === type &&
+                        input.value.length === length && input.selectionStart === 0 && input.selectionEnd === 0) {
+                        input.setSelectionRange(start, end, direction || 'none');
+                    }
+                });
+            }
+        }
         if (visibility) {
             visibility.setAttribute('aria-pressed', String(show));
             const label = show ? visibility.dataset.achHideLabel : visibility.dataset.achShowLabel;

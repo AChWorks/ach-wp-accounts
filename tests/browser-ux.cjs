@@ -420,6 +420,10 @@ async function changeWithPassword(root) {
             assert.equal(await eye.getAttribute('aria-pressed'),'true');
             assert.equal(await eye.getAttribute('aria-label'),'Hide password');
             assert.equal(await password.getAttribute('type'),'text');
+            await page.waitForFunction(()=> {
+                const input=document.querySelector('form[data-ach-native-method=password] [autocomplete=current-password]');
+                return input?.selectionStart===3 && input.selectionEnd===6;
+            });
             assert.deepEqual(await password.evaluate(e=>[e.selectionStart,e.selectionEnd]),[3,6]);
             await eye.click();
             assert.equal(await eye.getAttribute('aria-label'),'Show password');
