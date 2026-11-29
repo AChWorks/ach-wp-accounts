@@ -775,15 +775,21 @@ async function changeWithPassword(root) {
                             const primary=shell.locator('form .ach-accounts-primary');
                             assert.match((await style(shell)).font,/monospace/);
                             for(const control of [anchor,method,field,primary])assert.equal((await style(control)).font,(await style(shell)).font,'Missing shared font inheritance');
-                            const normal=await style(anchor);
-                            assert.equal(normal.decoration,'none');
-                            await anchor.hover();
-                            // A theme may animate the color. Measure the settled
-                            // hover state, not an arbitrary intermediate frame.
-                            await anchor.evaluate(async e=>{
+                            // A pointer can remain over the same link coordinates
+                            // after navigation to the next document. Explicitly
+                            // establish the resting state before sampling it.
+                            const settleColor=()=>anchor.evaluate(async e=>{
                                 getComputedStyle(e).color;
                                 await Promise.all(e.getAnimations().filter(a=>a instanceof CSSTransition&&a.transitionProperty==='color').map(a=>a.finished.catch(()=>{})));
                             });
+                            await page.mouse.move(0,0);
+                            await settleColor();
+                            assert.equal(await anchor.evaluate(e=>e.matches(':hover')),false);
+                            const normal=await style(anchor);
+                            assert.equal(normal.decoration,'none');
+                            await anchor.hover();
+                            await settleColor();
+                            assert.equal(await anchor.evaluate(e=>e.matches(':hover')),true);
                             const hover=await style(anchor);
                             assert.equal(hover.decoration,'none');
                             assert.notEqual(normal.color,hover.color,'No hover color change');
