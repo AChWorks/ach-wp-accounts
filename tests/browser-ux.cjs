@@ -849,12 +849,16 @@ async function changeWithPassword(root) {
                             trigger=shell.locator('a[data-ach-method].ach-accounts-native');
                             target=expected=await trigger.evaluate(e=>e.href);
                         }
-                        const attempts=[];
-                        // Never forward the controlled failure to WordPress.
-                        // The deliberate navigation fallback still uses a real GET.
-                        await page.route(url=>url.href===target,async route=>{
+                        const attempts=[],navigations=[];
+                        // Intercept the controlled failure, never forward it.
+                        // Observe the actual fallback at the request boundary
+                        // even when it returns to the current host document.
+                        await page.route(url=>url.href===target||url.href===expected,async route=>{
                             const req=route.request();
-                            if(req.method()==='GET'&&req.isNavigationRequest())return route.continue();
+                            if(req.method()==='GET'&&req.isNavigationRequest()){
+                                navigations.push(req.url());
+                                return route.continue();
+                            }
                             attempts.push(req.method());
                             await route.fulfill({status:503,contentType:'text/plain',body:'Controlled fixture response'});
                         });
@@ -888,8 +892,10 @@ async function changeWithPassword(root) {
                                     keyboard:e.matches(':focus-visible'),hover:e.matches(':hover'),active:e.matches(':active')};
                             });
                             const settle=()=>link.evaluate(async e=>{
-                                getComputedStyle(e).color;
-                                await Promise.all(e.getAnimations().filter(a=>a instanceof CSSTransition&&a.transitionProperty==='color').map(a=>a.finished.catch(()=>{})));
+                                // Astra transitions the outline as well as color.
+                                // Sample the settled interaction, not a partial ring.
+                                getComputedStyle(e).outlineWidth;
+                                await Promise.all(e.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished.catch(()=>{})));
                             });
                             const readable=state=>{
                                 assert.equal(state.decoration,'none');
@@ -928,9 +934,14 @@ async function changeWithPassword(root) {
                             }catch(error){
                                 await page.mouse.move(0,0);await page.mouse.up();throw error;
                             }
-                            const navigation=page.waitForRequest(req=>req.isNavigationRequest()&&req.url()===expected&&req.method()==='GET');
-                            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.mouse.up()]);
-                            await navigation;
+                            assert.deepEqual(navigations,[],'Unexpected automatic navigation');
+                            const [response]=await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.mouse.up()]);
+                            assert.ok(response,'Recovery did not navigate to a document');
+                            let request=response.request();
+                            while(request.redirectedFrom())request=request.redirectedFrom();
+                            assert.equal(request.method(),'GET','Recovery must not replay POST');
+                            assert.equal(request.url(),expected);
+                            assert.deepEqual(navigations,[expected],'Recovery GET not observed at the request boundary');
                             assert.deepEqual(attempts,[popup?'POST':'GET'],'Unexpected replay on recovery navigation');
                         }finally{await page.unrouteAll({behavior:'wait'});}
                     }
