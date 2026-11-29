@@ -40,7 +40,7 @@ try {
         check($c['email_enrollment']===$v['allow_recovery_email_enrollment']&&$c['password_enrollment']===$v['allow_recovery_password_enrollment'],'Enrollment matrix');
     }
     flags(array_fill_keys($keys,true));
-    $oldPass=wp_generate_password(32);$newPass=wp_generate_password(32);
+    $oldPass=wp_generate_password(32);$newPass='Abc7!xyz';
     $id=wp_insert_user(['user_login'=>'experience_fixture','user_email'=>'experience@example.invalid','user_pass'=>$oldPass,'role'=>'customer']);
     check(is_int($id),'Fixture user');
     Identity::bind($id,'+989122299901','absent');
@@ -55,7 +55,15 @@ try {
     $proof=$flow->complete($browser,$ticket,$code);
     check($proof['outcome']==='password_required'&&get_current_user_id()===0,'Reset signed in early');
     $tokens=WP_Session_Tokens::get_instance($id);$token=$tokens->create(time()+3600);
-    reject(fn()=>$flow->resetPassword($browser,$ticket,$proof['proof'],'short','short'),'invalid_password');
+    // Short/mismatched candidates cannot consume the valid continuation.
+    reject(fn()=>$flow->resetPassword($browser,$ticket,$proof['proof'],'Abc1234','Abc1234'),'password_too_short');
+    reject(fn()=>$flow->resetPassword($browser,$ticket,$proof['proof'],$newPass,'different'),'password_mismatch');
+    reject(fn()=>$flow->resetPassword($browser,$ticket,$proof['proof'],' Abc1234',' Abc1234'),'invalid_password');
+    $unicode='آبپتثجچح';
+    \ACh\WPAccounts\RecoveryPassword::validate($unicode,$unicode);
+    reject(fn()=>\ACh\WPAccounts\RecoveryPassword::validate('آبپتثجچ','آبپتثجچ'),'password_too_short');
+    reject(fn()=>\ACh\WPAccounts\RecoveryPassword::validate(str_repeat('x',4097),str_repeat('x',4097)),'invalid_password');
+    reject(fn()=>\ACh\WPAccounts\RecoveryPassword::validate("\xFFabcdefg","\xFFabcdefg"),'invalid_password');
     reject(fn()=>$flow->resetPassword(bin2hex(random_bytes(32)),$ticket,$proof['proof'],$newPass,$newPass),'invalid_context');
     check($flow->resetPassword($browser,$ticket,$proof['proof'],$newPass,$newPass)['outcome']==='password_reset','Reset failed');
     check(wp_check_password($newPass,get_userdata($id)->user_pass,$id)&&!$tokens->verify($token)&&get_current_user_id()===0,'Reset failed native password/session semantics');

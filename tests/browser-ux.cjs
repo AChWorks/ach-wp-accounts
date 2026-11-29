@@ -40,7 +40,8 @@ async function observeLoginSuccess(page) {
                 formVisible:visible(document.querySelector('[data-ach-accounts] [data-ach-form]')),
                 methodsVisible:visible(document.querySelector('.ach-auth-methods')),
                 codeCleared:!(document.querySelector('[data-ach-code]')?.value),
-                nativeFormPresent:!!document.querySelector('form[data-ach-native-method=password]')};
+                nativeFormPresent:!!document.querySelector('form[data-ach-native-method=password]'),
+                action:success.querySelector('a')?.textContent,primary:success.querySelector('a')?.classList.contains('ach-accounts-primary')};
             sessionStorage.setItem(key,JSON.stringify(snapshot));
             observer.disconnect();
         });
@@ -55,6 +56,8 @@ async function loginSuccessObservation(page) {
     });
     assert.ok(state,'No visible success panel observed before the actual redirect');
     assert.equal(state.title,'Sign-in successful.');
+    assert.equal(state.action,'Continue');
+    assert.equal(state.primary,true);
     return state;
 }
 // Exercise the real shared form and script with an inert, local response
@@ -178,7 +181,11 @@ async function changeWithPassword(root) {
     try {
         await probe(browser,'cancel profile change restores verified identity and focus',async page=>{
             const root=await profile(page);
+            const group=root.locator('.ach-profile-identity');
+            assert.equal(await group.locator('[data-ach-current]').isVisible(),true);
+            assert.equal(await group.locator('[data-ach-change].ach-accounts-secondary').isVisible(),true);
             await screenshot(page,'profile-verified');
+            await fits(page);
             await changeWithPassword(root);
             await q(root,'mobile').fill(phone(2));
             await q(root,'password').fill(fixture.password);
@@ -584,6 +591,7 @@ async function changeWithPassword(root) {
             await q(root,'submit').click();
             await completeCode(root,phone(13));
             await q(root,'success').waitFor();
+            assert.ok(await q(root,'success-profile').evaluate(e=>e.classList.contains('ach-accounts-secondary')));
             await q(root,'success-profile').click();
             await q(root,'change').waitFor();
             assert.ok((await q(root,'current').innerText()).includes(phone(13).slice(-4)));
@@ -740,6 +748,58 @@ async function changeWithPassword(root) {
         for(const locale of process.env.ACH_TEST_PERSIAN==='1'?['','fa_IR']:['']){
             command('locale',locale);
             try{
+                await probe(browser,'owned link states and native typography '+(locale||'en_US'),async page=>{
+                    const language=locale||'en_US';
+                    const wcUrl=new URL(fixture.account);wcUrl.searchParams.set('ach_accounts_method','password');
+                    const wpUrl=new URL(base+'/wp-login.php');wpUrl.searchParams.set('ach_accounts_method','password');
+                    const style=element=>element.evaluate(e=>{
+                        const s=getComputedStyle(e);
+                        return {font:s.fontFamily,color:s.color,decoration:s.textDecorationLine,outline:s.outlineStyle,
+                            outlineWidth:parseFloat(s.outlineWidth),visible:e.matches(':focus-visible')};
+                    });
+                    command('typography','on');
+                    try {
+                        for(const [kind,url] of [['wc',wcUrl],['wp',wpUrl]]){
+                            await page.goto(url.href);
+                            const shell=page.locator('.ach-auth-shell');
+                            await shell.waitFor();
+                            const anchor=shell.locator('a.ach-accounts-native[data-ach-method]');
+                            const method=shell.locator('.ach-auth-methods a').first();
+                            const field=shell.locator('form input[autocomplete=username]');
+                            const primary=shell.locator('form .ach-accounts-primary');
+                            assert.match((await style(shell)).font,/monospace/);
+                            for(const control of [anchor,method,field,primary])assert.equal((await style(control)).font,(await style(shell)).font,'Missing shared font inheritance');
+                            const normal=await style(anchor);
+                            assert.equal(normal.decoration,'none');
+                            await anchor.hover();
+                            const hover=await style(anchor);
+                            assert.equal(hover.decoration,'none');
+                            assert.notEqual(normal.color,hover.color,'No hover color change');
+                            await screenshot(page,'actions-'+kind+'-'+language+'-hover');
+                            // Real keyboard navigation. A pointer-focused link must
+                            // have no outline; keyboard focus retains its own ring.
+                            await page.mouse.move(1,1);
+                            await page.keyboard.press('Tab');
+                            for(let i=0;i<18&&!await anchor.evaluate(e=>e===document.activeElement);i++)await page.keyboard.press('Tab');
+                            assert.equal(await anchor.evaluate(e=>e===document.activeElement),true,'Keyboard could not reach link');
+                            const keyboard=await style(anchor);
+                            assert.equal(keyboard.visible,true);
+                            assert.ok(keyboard.outline!=='none'&&keyboard.outlineWidth>=2);
+                            assert.equal(keyboard.decoration,'none');
+                            await screenshot(page,'actions-'+kind+'-'+language+'-keyboard');
+                            // Inspect actual click focus before navigation begins,
+                            // then allow the original native method change.
+                            const box=await anchor.boundingBox();
+                            await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+                            await page.mouse.down();
+                            try{
+                                assert.equal((await style(anchor)).outline,'none','Pointer has a redundant focus outline');
+                                await screenshot(page,'actions-'+kind+'-'+language+'-pointer');
+                            }finally{await page.mouse.up();}
+                            await page.locator('form[data-ach-native-method=reset-email], [data-initial-purpose=password_reset]').first().waitFor();
+                        }
+                    }finally{command('typography','off');}
+                });
                 await probe(browser,'compact native fields and intrinsic growth '+(locale||'en_US'),async page=>{
                     const url=new URL(fixture.account);url.searchParams.set('ach_accounts_method','password');
                     await page.setViewportSize({width:1100,height:900});

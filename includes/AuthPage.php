@@ -316,6 +316,13 @@ final class AuthPage
         $cap=Capabilities::forContext($context);
         $recovery=in_array($method,['reset-mobile','reset-email'],true);
         $origin=self::recoveryOrigin($context);
+        if ($context==='wp') {
+            // Classic theme typography usually arrives through its native
+            // front-end stylesheet queue, not through theme.json. Collect
+            // styles for this owned public document without rendering the
+            // theme template or running its head/footer script output.
+            wp_enqueue_scripts();
+        }
         Frontend::assets();
         $name = (string)get_bloginfo('name');
         $logo = Appearance::logo();
@@ -332,16 +339,16 @@ final class AuthPage
         <?php
         if ($context === 'account') { wp_head(); }
         else {
-            // Core login has its own assets; load registered global font
-            // faces when core supports them, not the full active template.
+            // Only styles and native font faces; our script is printed
+            // separately below. Privileged/special login stays native.
             if (function_exists('wp_print_font_faces')) { wp_print_font_faces(); }
-            wp_print_styles(['ach-wp-accounts']);
+            wp_print_styles();
         }
         ?>
         </head>
         <body <?php if ($context==='account') { body_class('ach-auth-body'); } else { echo 'class="ach-auth-body"'; } ?>>
         <main class="ach-auth-page">
-          <div class="ach-auth-shell" data-ach-auth-shell data-ach-return="<?php echo esc_url($return); ?>" data-ach-context="<?php echo esc_attr($context); ?>" data-ach-endpoint="<?php echo esc_url(admin_url('admin-ajax.php','https')); ?>" data-ach-strings="<?php echo esc_attr(wp_json_encode(['checking'=>__('Checking…','ach-wp-accounts'),'network'=>__('Could not load this account method. Please try again.','ach-wp-accounts'),'native_uncertain'=>__('The request result is uncertain. Continue to check your account before trying again.','ach-wp-accounts'),'retry_status'=>__('Try again','ach-wp-accounts'),'signed_in'=>__('Sign-in successful.','ach-wp-accounts'),'success_continue'=>__('Continue to destination','ach-wp-accounts')])); ?>">
+          <div class="ach-auth-shell" data-ach-auth-shell data-ach-return="<?php echo esc_url($return); ?>" data-ach-context="<?php echo esc_attr($context); ?>" data-ach-endpoint="<?php echo esc_url(admin_url('admin-ajax.php','https')); ?>" data-ach-strings="<?php echo esc_attr(wp_json_encode(['checking'=>__('Checking…','ach-wp-accounts'),'network'=>__('Could not load this account method. Please try again.','ach-wp-accounts'),'native_uncertain'=>__('The request result is uncertain. Continue to check your account before trying again.','ach-wp-accounts'),'retry_status'=>__('Try again','ach-wp-accounts'),'signed_in'=>__('Sign-in successful.','ach-wp-accounts'),'success_continue'=>__('Continue','ach-wp-accounts')])); ?>">
             <div class="ach-auth-brand">
               <a class="ach-auth-back"<?php if ($method!=='mobile' && $method!=='native-reset'): ?> data-ach-method<?php endif; ?> href="<?php echo esc_url($method==='mobile'||$method==='native-reset'?$back:self::url($context,$return,$recovery?$origin:'mobile')); ?>" aria-label="<?php esc_attr_e('Back','ach-wp-accounts'); ?>"><span aria-hidden="true">←</span></a>
               <a class="ach-auth-logo" href="<?php echo esc_url(home_url('/')); ?>">

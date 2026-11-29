@@ -263,8 +263,7 @@ final class AccountFlow
     {
         $data = self::open($browser,$ticket);
         if ($data['purpose']!=='password_reset') { throw new VerificationError('invalid_context'); }
-        if (preg_match_all('/./us',$password)<15 || strlen($password)>4096 || trim($password)!==$password ||
-            $password!==$confirmation) { throw new VerificationError('invalid_password'); }
+        RecoveryPassword::validate($password,$confirmation);
         $user = self::resetUser(Identity::byMobile($data['mobile']));
         if (!$user) { throw new VerificationError('reset_unavailable'); }
         return DatabaseLock::run('mobile-reset-'.$user->ID,function () use ($data,$browser,$ticket,$proof,$password,$user): array {

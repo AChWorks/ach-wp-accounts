@@ -229,11 +229,11 @@ msgstr "تاریخچه اتصال نشان‌دهنده نتیجه آزمایش�
 msgid "Connection test"
 msgstr "آزمایش اتصال"
 
+msgid "Continue"
+msgstr "ادامه"
+
 msgid "Continue checkout"
 msgstr "ادامه خرید"
-
-msgid "Continue to destination"
-msgstr "ادامه به صفحه مقصد"
 
 msgid "Continue with mobile number"
 msgstr "ادامه با شماره موبایل"
@@ -928,6 +928,9 @@ msgstr "نمایش رمز عبور"
 msgid "Sign in"
 msgstr "ورود"
 
+msgid "Sign in again"
+msgstr "ورود دوباره"
+
 msgid "Sign in or register"
 msgstr "ورود یا ثبت‌نام"
 
@@ -1108,6 +1111,9 @@ msgstr "مهلت فرم به پایان رسیده است. صفحه را بار�
 msgid "This mobile number cannot be linked to this account. Please use your existing account or contact support."
 msgstr "امکان اتصال این شماره به حساب وجود ندارد. از حساب فعلی خود استفاده کنید یا با پشتیبانی تماس بگیرید."
 
+msgid "This password cannot be used. Choose another password."
+msgstr "این رمز عبور قابل استفاده نیست. رمز دیگری انتخاب کنید."
+
 msgid "This release requires a newer PHP or WordPress version."
 msgstr "این نسخه به PHP یا وردپرس جدیدتری نیاز دارد."
 
@@ -1147,11 +1153,8 @@ msgstr "استفاده از پیام اختصاصی"
 msgid "Use account mobile for this order"
 msgstr "استفاده از شماره حساب در سفارش"
 
-msgid "Use at least 15 characters and enter the same password twice."
-msgstr "از حداقل ۱۵ نویسه استفاده کنید و رمز عبور را دو بار یکسان وارد کنید."
-
-msgid "Use at least 15 characters. No specific mix of characters is required."
-msgstr "حداقل ۱۵ نویسه وارد کنید. ترکیب خاصی از حروف، اعداد و نمادها اجباری نیست."
+msgid "Use at least %d characters for the password."
+msgstr "رمز عبور باید حداقل %d نویسه داشته باشد."
 
 msgid "Use recovery options to add or change your account email."
 msgstr "برای افزودن یا تغییر ایمیل حساب از بخش بازیابی حساب استفاده کنید."

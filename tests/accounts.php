@@ -385,8 +385,9 @@ remove_filter('pre_wp_mail',$mailFixture,99);
 unset($confirmationToken);
 $changed=wp_update_user(['ID'=>$userId,'user_email'=>'changed@example.invalid']);
 ensureAccount(is_wp_error($changed) && get_userdata($userId)->user_email==='confirmed@example.invalid','Direct profile edit replaced confirmed recovery address');
-expectAccountError(fn()=> \ACh\WPAccounts\EmailRecovery::password('short','short'),'invalid_password');
-$fixturePassword=wp_generate_password(32);
+expectAccountError(fn()=> \ACh\WPAccounts\EmailRecovery::password('Abc1234','Abc1234'),'password_too_short');
+expectAccountError(fn()=> \ACh\WPAccounts\EmailRecovery::password('Abc12345','Abc12346'),'password_mismatch');
+$fixturePassword='Abc7!xyz';
 $changed=\ACh\WPAccounts\EmailRecovery::password($fixturePassword,$fixturePassword);
 ensureAccount($changed['outcome']==='password_saved' && $changed['session_qualified']===true &&
     wp_check_password($fixturePassword,get_userdata($userId)->user_pass,$userId) && SessionProof::qualifies(),'Optional native password or current session refresh failed');
