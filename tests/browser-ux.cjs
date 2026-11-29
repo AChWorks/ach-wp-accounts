@@ -200,6 +200,7 @@ async function changeWithPassword(root) {
             assert.equal(await embeds.count(),3);
             const first=embeds.nth(0),last=embeds.nth(2);
             await q(first,'mobile').waitFor();
+            await fieldGeometry(page,'empty embedded login',{required:true});
             await q(last,'mobile').fill(phone(3));
             await q(first,'mobile').fill(phone(4));
             const open=page.locator('[data-ach-popup-open]');
@@ -222,10 +223,12 @@ async function changeWithPassword(root) {
             assert.equal(await q(last,'mobile').inputValue(),phone(3));
             await switchMobile();
             assert.equal(await q(first,'mobile').inputValue(),phone(4));
+            await fieldGeometry(page,'restored embedded value',{required:true});
             await q(first,'mobile').fill('');
             await switchPassword();
             await switchMobile();
             assert.equal(await q(first,'mobile').inputValue(),'','Cleared mobile draft resurrected');
+            await fieldGeometry(page,'cleared embedded value',{required:true});
             const ids=await embeds.evaluateAll(items=>items.flatMap(e=>[...e.querySelectorAll('[id]')].map(n=>n.id)));
             assert.equal(new Set(ids).size,ids.length,'Duplicate embedded control IDs');
             await fits(page);
@@ -754,17 +757,52 @@ async function changeWithPassword(root) {
                         console.log('Field geometry '+(locale||'en_US')+' '+size+'px: '+fields.map(f=>f.role+'='+f.outer.h.toFixed(2)).join(', '));
                         await screenshot(page,'compact-'+(locale||'en_US')+'-'+size);
                     }
+                    const identifier=form.locator('[name=username]'),password=form.locator('[name=password]');
+                    const eye=q(form,'password-visibility');
+                    const prefix='floating-'+(locale||'en_US');
+                    await page.setViewportSize({width:390,height:844});
+                    await screenshot(page,prefix+'-empty');
                     await form.locator('.ach-field label').first().click();
-                    assert.equal(await form.locator('[name=username]').evaluate(e=>e===document.activeElement),true);
-                    assert.equal(await form.locator('.ach-field').first().evaluate(e=>getComputedStyle(e).outlineStyle),'solid');
+                    assert.equal(await identifier.evaluate(e=>e===document.activeElement),true);
+                    await screenshot(page,prefix+'-focused');
+                    // No event dispatch or JS mirror: a programmatic value
+                    // must immediately keep the native label at the notch.
+                    await identifier.evaluate(e=>{e.value='fixture@example.test';e.blur();});
+                    await screenshot(page,prefix+'-filled');
+                    await password.focus();
+                    await password.fill('fixture-only-password');
+                    await eye.click();
+                    assert.equal(await password.getAttribute('type'),'text');
+                    await screenshot(page,prefix+'-revealed');
+                    await eye.click();
+                    assert.equal(await password.getAttribute('type'),'password');
+                    await form.evaluate(e=>{document.activeElement.blur();e.reset();});
+                    assert.equal(await identifier.inputValue(),'');
+                    assert.equal(await password.inputValue(),'');
+                    await screenshot(page,prefix+'-cleared');
+                    await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+                    await page.evaluate(()=>navigator.clipboard.writeText('fixture-pasted'));
+                    await identifier.focus();
+                    await identifier.press('Control+v');
+                    assert.equal(await identifier.inputValue(),'fixture-pasted');
+                    await identifier.blur();
+                    await fieldGeometry(page,prefix+'-paste',{required:true});
+                    await form.evaluate(e=>e.reset());
+                    await identifier.focus();
                     await page.setViewportSize({width:320,height:844});
                     await page.evaluate(()=>{
                         document.documentElement.style.fontSize='28px';
                         document.querySelector('.ach-auth-shell').style.fontSize='28px';
                     });
-                    await fieldGeometry(page,'enlarged native fields',{required:true});
+                    await fieldGeometry(page,'enlarged native fields focused',{required:true});
                     await fits(page);
-                    await screenshot(page,'compact-'+(locale||'en_US')+'-large-text');
+                    await screenshot(page,prefix+'-large-focused');
+                    await identifier.blur();
+                    await fieldGeometry(page,'enlarged native fields empty',{required:true});
+                    await fits(page);
+                    await screenshot(page,prefix+'-large-empty');
+                    await identifier.evaluate(e=>{e.value='fixture@example.test';});
+                    await screenshot(page,prefix+'-large-filled');
                 });
             }finally{command('locale','');}
         }

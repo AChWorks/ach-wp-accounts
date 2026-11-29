@@ -377,10 +377,13 @@ final class AdminView
             self::select($key,$label,$modes,$draft[$key]??$s['registration_fields'][$key]);
         }
         echo '<div class="ach-admin-preview" data-ach-field-preview aria-live="polite"><strong>'.esc_html__('Registration preview','ach-wp-accounts').'</strong>';
+        echo '<div class="ach-accounts ach-preview-content">';
         foreach (['first_name'=>__('First name','ach-wp-accounts'),'last_name'=>__('Last name','ach-wp-accounts')] as $key=>$label) {
-            printf('<div data-ach-preview-field="%s"><label>%s <span data-ach-preview-required></span><input disabled aria-label="%s"></label></div>',esc_attr($key),esc_html($label),esc_attr($label));
+            $mode=$draft[$key]??$s['registration_fields'][$key];
+            printf('<div data-ach-preview-field="%s" data-ach-preview-label="%s"%s>',esc_attr($key),esc_attr($label),$mode==='off'?' hidden':'');
+            echo FormField::render(wp_unique_id('ach-preview-'),$label.($mode==='required'?' *':''),['type'=>'text','disabled'=>true],'name').'</div>';
         }
-        echo '</div>';
+        echo '</div></div>';
         self::endForm(__('Save changes','ach-wp-accounts'));
         echo '</section>';
     }

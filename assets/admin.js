@@ -132,7 +132,7 @@
         const fields=root.querySelector('[data-ach-field-preview]');
         if(fields)for(const field of fields.querySelectorAll('[data-ach-preview-field]')){
             const value=root.querySelector('select[name="'+field.dataset.achPreviewField+'"]').value;
-            field.hidden=value==='off';field.querySelector('[data-ach-preview-required]').textContent=value==='required'?' *':'';
+            field.hidden=value==='off';field.querySelector('label').textContent=field.dataset.achPreviewLabel+(value==='required'?' *':'');
         }
         const style=root.querySelector('[data-ach-style-preview]');
         if(!style){if(previewRequest)previewRequest.abort();clearTimeout(previewTimer);if(previewFace){document.fonts.delete(previewFace);previewFace=null;}}
