@@ -3,6 +3,23 @@ namespace ACh\WPAccounts;
 
 defined('ABSPATH') || exit;
 
+/** New credentials created through the plugin's proof-bound recovery paths. */
+final class RecoveryPassword
+{
+    public const MIN_CHARACTERS = 8;
+
+    public static function validate(#[\SensitiveParameter] string $password, #[\SensitiveParameter] string $confirmation): void
+    {
+        if (strlen($password)>4096 || trim($password)!==$password) {
+            throw new VerificationError('invalid_password');
+        }
+        $length=preg_match_all('/./us',$password);
+        if ($length===false) { throw new VerificationError('invalid_password'); }
+        if ($length<self::MIN_CHARACTERS) { throw new VerificationError('password_too_short'); }
+        if ($password!==$confirmation) { throw new VerificationError('password_mismatch'); }
+    }
+}
+
 /**
  * Recovery credentials for plugin-created and imported phone-only accounts. Native email accounts
  * keep their existing WordPress/WooCommerce registration and profile policy.
@@ -286,12 +303,7 @@ final class EmailRecovery
     {
         if (!Settings::flag('allow_recovery_password_enrollment')) { throw new VerificationError('method_disabled'); }
         $user = self::requireAuthority();
-        // The optional password is a single-factor credential: use a meaningful
-        // length floor without composition restrictions (native login stays intact).
-        if (preg_match_all('/./us', $password) < 15 || $password !== $confirmation ||
-            strlen($password) > 4096 || trim($password) !== $password) {
-            throw new VerificationError('invalid_password');
-        }
+        RecoveryPassword::validate($password,$confirmation);
         $errors = new \WP_Error();
         do_action('validate_password_reset', $errors, $user);
         if ($errors->has_errors()) {

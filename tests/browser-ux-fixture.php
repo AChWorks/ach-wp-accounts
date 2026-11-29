@@ -93,6 +93,9 @@ switch($mode){
         $settings['allow_password_login']=true;
         $settings['allow_email_password_reset']=$state==='restore';
         update_option(Settings::OPTION,$settings,false);break;
+    case 'typography':
+        if (!in_array($argv[2]??'',['on','off'],true)) throw new RuntimeException('Unknown typography fixture state');
+        update_option('fixture_ux_typography',$argv[2]==='on');break;
     case 'locale':
         $locale=$argv[2]??'';
         if(!in_array($locale,['','fa_IR'],true))throw new RuntimeException('Unknown locale');

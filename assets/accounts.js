@@ -798,7 +798,7 @@
             if(reset){
                 // A reset does not sign in. Return to the ordinary login method.
                 const loginUrl=safeUrl(root.dataset.loginUrl||root.dataset.return);
-                link.href=loginUrl.href;link.textContent=strings.login;link.hidden=false;
+                link.href=loginUrl.href;link.textContent=strings.sign_in_again;link.hidden=false;
             }else if(redirect){
                 link.href=safeUrl(root.dataset.return).href;link.hidden=false;
                 window.location.assign(link.href);
@@ -956,7 +956,7 @@
                 }
                 if(phase==='reset_fields'){
                     const next=get('reset-new'),confirm=get('reset-confirm');
-                    if(next.value!==confirm.value)throw new RequestError('invalid_password',strings.password_mismatch);
+                    if(next.value!==confirm.value)throw new RequestError('password_mismatch',strings.password_mismatch);
                     await completeOutcome(await request('reset_password',{ticket,proof,new_password:next.value,confirmation:confirm.value}));return;
                 }
                 await send();
@@ -1059,7 +1059,7 @@
                     const next = get('new-password');
                     const confirm = get('confirm-password');
                     if (next.value !== confirm.value) {
-                        throw new RequestError('invalid_password', strings.password_mismatch);
+                        throw new RequestError('password_mismatch', strings.password_mismatch);
                     }
                     values = { new_password: next.value, confirmation: confirm.value };
                 }
@@ -1310,7 +1310,7 @@
         const mark=document.createElement('span');mark.className='ach-success-mark';
         mark.setAttribute('aria-hidden','true');mark.textContent='✓';
         const title=document.createElement('strong');title.textContent=strings.signed_in;
-        const link=document.createElement('a');link.className='ach-accounts-native';
+        const link=document.createElement('a');link.className='button ach-accounts-primary';
         link.href=destination.href;link.textContent=strings.success_continue;
         status.append(mark,title,link);panel.append(status);
         const brand=shell.querySelector('.ach-auth-brand');
@@ -1367,7 +1367,8 @@
             if(body&&form)form.hidden=true;
             const notice=shell.querySelector('[data-ach-navigation-status]');
             if(notice){
-                const link=document.createElement('a');link.href=body?(shell.dataset.achReturn||url.href):url.href;
+                const link=document.createElement('a');link.className='ach-accounts-native';
+                link.href=body?(shell.dataset.achReturn||url.href):url.href;
                 if(local(link.href)){link.textContent=strings.retry_status||'↻';notice.append(' ',link);}
             }
         }finally{

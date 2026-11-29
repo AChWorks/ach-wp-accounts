@@ -348,7 +348,7 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
                     // Local style isolation measurement; no native field or
                     // server state is altered by disabling the sheet briefly.
                     const unchanged=await shopper.evaluate(()=>{
-                        const nodes=[...document.querySelectorAll('#billing_phone,#billing-phone,#place_order,.wc-block-components-checkout-place-order-button,#payment,.woocommerce-checkout-review-order-table')];
+                        const nodes=[...document.querySelectorAll('#billing_phone,#billing-phone,#place_order,.wc-block-components-checkout-place-order-button,#payment,.woocommerce-checkout-review-order-table,#order_review,.woocommerce-checkout-review-order')];
                         const sheet=document.querySelector('#ach-wp-accounts-css')?.sheet;
                         if(!sheet||!nodes.length)return false;
                         const read=()=>JSON.stringify(nodes.map(n=>{
@@ -408,14 +408,30 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         await recovery.locator('[data-ach-reset-new]').waitFor({state:'visible'});
         assert.equal(await recovery.locator('[data-ach-description]').isVisible(),false,'Repeated reset heading');
         await capture(recovery,'recovery-new-password');
-        const newPassword='fixture-reset-new-password-456';
+        assert.ok(!(await recovery.locator('[data-ach-reset-fields]').innerText()).includes('characters'),'Persistent length hint');
+        await recovery.locator('[data-ach-reset-new]').fill('Abc1234');
+        await recovery.locator('[data-ach-reset-confirm]').fill('Abc1234');
+        await recovery.locator('[data-ach-submit]').click();
+        await recovery.getByText('Use at least 8 characters for the password.',{exact:true}).waitFor();
+        const newPassword='Abc7!xyz';
         await recovery.locator('[data-ach-reset-new]').fill(newPassword);
         await recovery.locator('[data-ach-reset-confirm]').fill('fixture-mismatch-password-456');
         await recovery.locator('[data-ach-submit]').click();
         await recovery.waitForFunction(()=>document.querySelector('[data-ach-status]')?.dataset.error==='1');
         await recovery.locator('[data-ach-reset-confirm]').fill(newPassword);
         await recovery.locator('[data-ach-submit]').click();
-        await recovery.getByText('Your password was reset. Sign in again.',{exact:true}).waitFor({state:'visible'});
+        await recovery.getByText('Your password was reset.',{exact:true}).waitFor({state:'visible'});
+        const signInAgain=recovery.locator('[data-ach-success-continue]');
+        assert.equal(await signInAgain.innerText(),'Sign in again');
+        assert.ok(await signInAgain.evaluate(e=>e.tagName==='A'&&e.classList.contains('ach-accounts-primary')&&getComputedStyle(e).textDecorationLine==='none'));
+        const contrast=await signInAgain.evaluate(e=>{
+            const s=getComputedStyle(e);
+            const rgb=v=>v.match(/\d+(?:\.\d+)?/g).slice(0,3).map(x=>Number(x)/255);
+            const lum=v=>rgb(v).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4).reduce((n,x,i)=>n+x*[.2126,.7152,.0722][i],0);
+            const a=lum(s.color),b=lum(s.backgroundColor);
+            return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+        });
+        assert.ok(contrast>=4.5,'Success CTA lacks text contrast: '+contrast);
         await capture(recovery,'recovery-success');
         assert.equal(await recovery.locator('.woocommerce-MyAccount-navigation').count(),0);
         await prior.goto(fixture.account);

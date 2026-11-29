@@ -217,12 +217,13 @@ final class Frontend
             'reset_code' => __('Verify recovery code', 'ach-wp-accounts'),
             'new_password' => __('Set a new password', 'ach-wp-accounts'),
             'reset_uncertain' => __('The password change result is uncertain. Try signing in with the new password or restart recovery.', 'ach-wp-accounts'),
-            'reset_done' => __('Your password was reset. Sign in again.', 'ach-wp-accounts'),
+            'reset_done' => __('Your password was reset.', 'ach-wp-accounts'),
             'profile_required' => __('Complete your account details', 'ach-wp-accounts'),
             'profile_saved' => __('Mobile number verified.', 'ach-wp-accounts'),
             'success_title' => __('Verification successful', 'ach-wp-accounts'),
             'sign_in_success' => __('Sign-in successful.', 'ach-wp-accounts'),
-            'success_continue' => __('Continue to destination', 'ach-wp-accounts'),
+            'success_continue' => __('Continue', 'ach-wp-accounts'),
+            'sign_in_again' => __('Sign in again', 'ach-wp-accounts'),
             'success_profile' => __('Return to account details', 'ach-wp-accounts'),
             'unverified' => __('Your mobile number is not verified.', 'ach-wp-accounts'),
             'no_mobile' => __('No mobile number is linked to your account.', 'ach-wp-accounts'),
@@ -249,14 +250,20 @@ final class Frontend
             data-strings="<?php echo esc_attr(wp_json_encode($strings)); ?>" aria-labelledby="<?php echo esc_attr($id . '-title'); ?>">
             <h2 id="<?php echo esc_attr($id . '-title'); ?>" data-ach-title><?php echo esc_html($title); ?></h2>
             <p data-ach-description aria-live="polite"><?php echo esc_html($surface === 'checkout' ? CheckoutGate::message() : ($reset ? $strings['reset_phone'] : ($surface==='profile' ? $strings['checking'] : $strings['phone']))); ?></p>
+            <?php if ($surface==='profile'): ?><div class="ach-profile-identity"><?php endif; ?>
             <p data-ach-current hidden><span data-ach-identity-icon aria-hidden="true"></span> <bdi dir="ltr"></bdi></p>
+            <?php if ($surface==='profile'): ?>
+                <button type="button" class="ach-accounts-secondary" data-ach-verify-profile hidden><?php echo esc_html($strings['verify_mobile']); ?></button>
+                <button type="button" class="ach-accounts-secondary" data-ach-change hidden><?php echo esc_html($strings['change_mobile']); ?></button>
+            </div>
+            <?php endif; ?>
             <p data-ach-status role="status" aria-live="polite"></p>
             <div data-ach-success hidden role="status" aria-live="polite" tabindex="-1">
                 <span class="ach-success-mark" aria-hidden="true">✓</span>
                 <strong data-ach-success-title><?php echo esc_html($strings['success_title']); ?></strong>
                 <p data-ach-success-message></p>
-                <a data-ach-success-continue class="ach-accounts-native" hidden href="<?php echo esc_url(self::localUrl($return,self::defaultRedirect())); ?>"><?php echo esc_html($strings['success_continue']); ?></a>
-                <?php if ($surface==='profile'): ?><button type="button" class="ach-accounts-link" data-ach-success-profile><?php echo esc_html($strings['success_profile']); ?></button><?php endif; ?>
+                <a data-ach-success-continue class="button ach-accounts-primary" hidden href="<?php echo esc_url(self::localUrl($return,self::defaultRedirect())); ?>"><?php echo esc_html($strings['success_continue']); ?></a>
+                <?php if ($surface==='profile'): ?><button type="button" class="ach-accounts-secondary" data-ach-success-profile><?php echo esc_html($strings['success_profile']); ?></button><?php endif; ?>
             </div>
             <?php if (!$enabled): ?>
                 <p><?php echo esc_html($strings['unavailable']); ?></p>
@@ -285,7 +292,6 @@ final class Frontend
                 <div data-ach-reset-fields hidden>
                     <?php echo FormField::render($id.'-reset-new',__('New password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-reset-new'=>true,'disabled'=>true],'password',true); ?>
                     <?php echo FormField::render($id.'-reset-confirm',__('Confirm new password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-reset-confirm'=>true,'disabled'=>true],'password',true); ?>
-                    <p><?php esc_html_e('Use at least 15 characters. No specific mix of characters is required.','ach-wp-accounts'); ?></p>
                 </div>
                 <button type="<?php echo $checkoutKind !== '' ? 'button' : 'submit'; ?>" class="button ach-accounts-primary" data-ach-submit<?php if ($initial): ?> disabled<?php endif; ?>><?php echo esc_html($strings['send']); ?></button>
                 <div class="ach-accounts-actions">
@@ -297,9 +303,11 @@ final class Frontend
                 <button type="button" class="ach-accounts-link" data-ach-recover<?php if (!$initial || !$cap['first_link'] || $reset): ?> hidden<?php endif; ?>><?php echo esc_html($strings['recover']); ?></button>
                 <a class="ach-accounts-native" data-ach-reset<?php if (!$initial || (!$cap['email_reset'] && !$cap['mobile_reset']) || $reset): ?> hidden<?php endif; ?> href="<?php echo esc_url(AuthPage::url($authContext,$return,'forgot')); ?>"<?php if ($surface === 'checkout'): ?> target="_blank" rel="noopener noreferrer"<?php endif; ?>><?php esc_html_e('Forgot password?', 'ach-wp-accounts'); ?></a>
             <?php endif; ?>
-            <button type="button" class="ach-accounts-link" data-ach-verify-profile hidden><?php echo esc_html($strings['verify_mobile']); ?></button>
+            <?php if ($surface!=='profile'): ?>
+                <button type="button" class="ach-accounts-link" data-ach-verify-profile hidden><?php echo esc_html($strings['verify_mobile']); ?></button>
+                <button type="button" class="ach-accounts-link" data-ach-change hidden><?php echo esc_html($strings['change_mobile']); ?></button>
+            <?php endif; ?>
             <button type="button" class="ach-accounts-link" data-ach-cancel-profile hidden><?php echo esc_html($strings['cancel']); ?></button>
-            <button type="button" class="ach-accounts-link" data-ach-change hidden><?php echo esc_html($strings['change_mobile']); ?></button>
             <button type="button" class="ach-accounts-link" data-ach-password-change hidden><?php echo esc_html($strings['password_change']); ?></button>
             <button type="button" class="ach-accounts-link" data-ach-retry hidden><?php echo esc_html($strings['retry_status']); ?></button>
             <?php if ($native !== ''): ?>
@@ -315,14 +323,13 @@ final class Frontend
                     <p><?php esc_html_e('Your mobile sign-in remains available. Add an email or password only if you want another way to access your account.', 'ach-wp-accounts'); ?></p>
                     <form method="post" data-ach-recovery-email hidden>
                         <?php echo FormField::render($id.'-email',__('Recovery email','ach-wp-accounts'),['type'=>'email','autocomplete'=>'email','data-ach-email'=>true,'required'=>true],'email'); ?>
-                        <button type="submit" class="button"><?php esc_html_e('Send confirmation link', 'ach-wp-accounts'); ?></button>
+                        <button type="submit" class="button ach-accounts-primary"><?php esc_html_e('Send confirmation link', 'ach-wp-accounts'); ?></button>
                     </form>
                     <form method="post" data-ach-recovery-password hidden>
                         <p><?php esc_html_e('Username for native sign-in:', 'ach-wp-accounts'); ?> <bdi data-ach-username dir="ltr"></bdi></p>
-                        <?php echo FormField::render($id.'-new-password',__('New password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-new-password'=>true,'minlength'=>15,'required'=>true],'password',true); ?>
+                        <?php echo FormField::render($id.'-new-password',__('New password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-new-password'=>true,'required'=>true],'password',true); ?>
                         <?php echo FormField::render($id.'-confirm-password',__('Confirm new password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-confirm-password'=>true,'required'=>true],'password',true); ?>
-                        <p><?php esc_html_e('Use at least 15 characters. No specific mix of characters is required.', 'ach-wp-accounts'); ?></p>
-                        <button type="submit" class="button"><?php esc_html_e('Save password', 'ach-wp-accounts'); ?></button>
+                        <button type="submit" class="button ach-accounts-primary"><?php esc_html_e('Save password', 'ach-wp-accounts'); ?></button>
                     </form>
                     <p data-ach-recovery-status role="status" aria-live="polite"></p>
                 </details>

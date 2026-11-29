@@ -92,6 +92,8 @@ final class Appearance
             $standalone[]='--ach-accent:'.$theme;
             $standalone[]='--ach-on-accent:'.self::foreground($theme);
         }
+        $textAccent=$accent ?: self::themeColor(['elements','link','color','text']);
+        if ($textAccent!=='') { $declarations[]='--ach-text-accent:'.$textAccent; }
         $background=self::color($style['background']);
         if ($background!=='' || ($background=self::themeColor(['color','background']))) {
             $standalone[]='--ach-page:'.$background;
@@ -106,6 +108,7 @@ final class Appearance
         if ($declarations || $standalone || $fontCss || $themeFont!=='') {
             wp_add_inline_style('ach-wp-accounts',$fontCss.
                 ($declarations ? '.ach-auth-body,.ach-accounts{'.implode(';',$declarations).'}' : '').
+                ($textAccent!=='' ? '.ach-accounts-dialog,[data-ach-embedded]{--ach-text-accent:'.$textAccent.';}' : '').
                 ($standalone ? '.ach-auth-body{'.implode(';',$standalone).'}' : '').
                 ($accent!=='' ? '.ach-accounts .ach-accounts-primary{background-color:var(--ach-accent);color:var(--ach-on-accent);}' : (!empty($theme) ? '.ach-auth-body .ach-accounts .ach-accounts-primary{background-color:var(--ach-accent);color:var(--ach-on-accent);}' : '')).
                 ($fontCss!=='' ? '.ach-auth-body,.ach-accounts{font-family:var(--ach-font);}' : ($themeFont!=='' ? 'html.ach-auth-document{font-family:'.$themeFont.';}' : '')));
