@@ -14,6 +14,8 @@ const fixture = JSON.parse(command('prepare'));
 const phone = n => fixture.phones[n-1];
 const q = (root,name) => root.locator('[data-ach-'+name+']');
 const failures = [];
+const probeFilter=process.env.ACH_BROWSER_UX_FILTER||'';
+let selectedProbes=0;
 async function screenshot(page,name) {
     if(!name.startsWith('failure-'))await fieldGeometry(page,name);
     if (!process.env.ACH_UI_EVIDENCE_DIR) return;
@@ -104,6 +106,8 @@ async function emptyMaskedField(field,eye){
     assert.equal(await eye.getAttribute('aria-pressed'),'false');
 }
 async function probe(browser,label,fn) {
+    if(probeFilter&&!label.includes(probeFilter))return;
+    selectedProbes++;
     const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844}});
     const page=await context.newPage();
     const exceptions=[];
@@ -774,6 +778,12 @@ async function changeWithPassword(root) {
                             const normal=await style(anchor);
                             assert.equal(normal.decoration,'none');
                             await anchor.hover();
+                            // A theme may animate the color. Measure the settled
+                            // hover state, not an arbitrary intermediate frame.
+                            await anchor.evaluate(async e=>{
+                                getComputedStyle(e).color;
+                                await Promise.all(e.getAnimations().filter(a=>a instanceof CSSTransition&&a.transitionProperty==='color').map(a=>a.finished.catch(()=>{})));
+                            });
                             const hover=await style(anchor);
                             assert.equal(hover.decoration,'none');
                             assert.notEqual(normal.color,hover.color,'No hover color change');
@@ -998,6 +1008,7 @@ async function changeWithPassword(root) {
                 });
             } finally { command('locale',''); }
         }
+        assert.ok(selectedProbes>0,'No UX probes selected');
         if(failures.length)throw new Error(failures.join('\n'));
     } finally { await browser.close(); }
 })().catch(e=>{console.error(e.message);process.exitCode=1;});
