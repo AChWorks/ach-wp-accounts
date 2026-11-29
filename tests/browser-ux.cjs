@@ -5,6 +5,7 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright');
 const {fieldGeometry}=require('./browser-field-geometry.cjs');
+const {duringRequest}=require('./browser-interaction.cjs');
 const base = process.env.ACH_BROWSER_URL;
 const dir = process.env.ACH_TEST_DIR;
 assert.match(base, /^https:\/\/127\.0\.0\.1:\d+$/);
@@ -32,6 +33,88 @@ async function settleActionTransitions(element) {
         getComputedStyle(e).outlineWidth;
         await Promise.all(e.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished.catch(()=>{})));
     });
+}
+// Measure the real navigational/submit elements. Temporary text and width
+// stress only their presentation; never replace navigation or submit semantics.
+async function primaryGeometry(element,label,{explicit=false,multiline=false,busy=false}={}){
+    await element.evaluate(()=>document.fonts.ready);
+    await settleActionTransitions(element);
+    const m=await element.evaluate(e=>{
+        const s=getComputedStyle(e),r=e.getBoundingClientRect(),range=document.createRange();
+        range.selectNodeContents(e);
+        const text=range.getBoundingClientRect();
+        const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+        const ctx=canvas.getContext('2d',{willReadFrequently:true});
+        const rgb=color=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data];};
+        const lum=color=>rgb(color).slice(0,3).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+            .reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+        const a=lum(s.color),b=lum(s.backgroundColor),pseudo=getComputedStyle(e,'::before');
+        return {display:s.display,align:s.alignItems,justify:s.justifyContent,decoration:s.textDecorationLine,
+            font:s.fontFamily,line:s.lineHeight,radius:s.borderRadius,color:rgb(s.color).join(','),background:rgb(s.backgroundColor).join(','),
+            contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05),filter:s.filter,opacity:s.opacity,
+            border:s.borderStyle,borderColor:s.borderTopColor,shadow:s.boxShadow,
+            width:r.width,height:r.height,lines:range.getClientRects().length,
+            centerError:Math.abs((text.top+text.bottom-r.top-r.bottom)/2),
+            fits:text.left>=r.left-1&&text.right<=r.right+1&&text.top>=r.top-1&&text.bottom<=r.bottom+1&&e.scrollWidth<=e.clientWidth+1,
+            disabled:e.matches(':disabled'),spinner:pseudo.content!=='none'&&parseFloat(pseudo.width)>0,
+            keyboard:e.matches(':focus-visible'),hovered:e.matches(':hover'),active:e.matches(':active'),outline:s.outlineStyle,outlineWidth:parseFloat(s.outlineWidth)};
+    });
+    assert.equal(m.display,'flex',label);
+    assert.equal(m.align,'center',label);assert.equal(m.justify,'center',label);
+    assert.equal(m.decoration,'none',label);
+    assert.ok(m.height>=44&&m.fits&&m.centerError<=4,label+': geometry '+JSON.stringify(m));
+    if(multiline)assert.ok(m.lines>1,label+': multiline case did not wrap');
+    assert.ok(m.contrast>=4.5,label+': unreadable primary '+JSON.stringify(m));
+    if(explicit){
+        assert.equal(m.background,'255,255,255,255',label+': explicit palette lost');
+        assert.equal(m.color,'0,0,0,255',label+': explicit foreground lost');
+        assert.equal(m.radius,'17px',label+': explicit radius lost');
+        assert.match(m.font,/ACHAccountLocal/,label+': explicit font lost');
+        assert.equal(m.opacity,'1',label);assert.equal(m.filter,'none',label);
+    }
+    if(busy){
+        assert.ok(m.disabled&&m.spinner,label+': loading indicator/lock missing');
+        if(explicit)assert.equal(m.border,'dashed',label+': disabled state not differentiated');
+    }
+    return m;
+}
+async function primaryStates(page,element,locale,explicit){
+    await element.waitFor();
+    const before=await element.evaluate(e=>({text:e.textContent,width:e.style.inlineSize}));
+    const result={};
+    try{
+        for(const multi of [false,true]){
+            await element.evaluate((e,{multi,rtl})=>{
+                e.style.inlineSize='220px';
+                e.textContent=multi?(rtl?'ادامه دهید و تأیید شماره موبایل حساب کاربری خود را تکمیل کنید':'Continue and complete verification of your account mobile number'):(rtl?'ادامه':'Continue');
+            },{multi,rtl:Boolean(locale)});
+            await page.mouse.move(0,0);
+            const normal=await primaryGeometry(element,'rest',{explicit,multiline:multi});
+            await element.hover();
+            const hover=await primaryGeometry(element,'hover',{explicit,multiline:multi});
+            assert.ok(hover.hovered,'Hover state not observed');
+            if(explicit)assert.notEqual(hover.borderColor,normal.borderColor,'Explicit hover lacks state differentiation');
+            const box=await element.boundingBox();
+            await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+            await page.mouse.down();
+            let active;
+            try{
+                active=await primaryGeometry(element,'active',{explicit,multiline:multi});
+                assert.ok(active.active,'Active state not observed');
+                if(explicit)assert.match(active.shadow,/inset/,'Explicit active state lacks feedback');
+            }
+            finally{await page.mouse.move(0,0);await page.mouse.up();}
+            await page.keyboard.press('Tab');await element.focus();
+            const keyboard=await primaryGeometry(element,'keyboard',{explicit,multiline:multi});
+            assert.ok(keyboard.keyboard&&keyboard.outline==='solid'&&keyboard.outlineWidth>=2,'Primary keyboard focus lost');
+            for(const state of [hover,active,keyboard]){
+                assert.ok(Math.abs(normal.height-state.height)<=1,'Primary height shifted during interaction');
+            }
+            result[multi?'multi':'single']={normal,hover,active,keyboard};
+            await element.evaluate(e=>e.blur());
+        }
+    }finally{await element.evaluate((e,before)=>{e.textContent=before.text;e.style.inlineSize=before.width;},before);}
+    return result;
 }
 // Observe the actual success panel in the old document. A held navigation
 // makes Playwright locators wait for the very navigation under test. Store
@@ -129,35 +212,6 @@ async function probe(browser,label,fn) {
         console.error('FAIL: '+label+': '+error.message);
         await screenshot(page,'failure-'+label.replace(/\W+/g,'-')).catch(()=>{});
     } finally { await context.close(); }
-}
-// Hold a real fixture request at the browser boundary. Always release it,
-// including assertion failures; the normal server response must still settle.
-async function duringRequest(page,predicate,trigger,check) {
-    const pattern='**/*';
-    let release;
-    const gate=new Promise(resolve=>{release=resolve;});
-    let matched=false,forwarded;
-    const done=new Promise(resolve=>{forwarded=resolve;});
-    const handler=async route=>{
-        if(matched||!predicate(route.request())){
-            await route.continue();
-            return;
-        }
-        matched=true;
-        try {
-            await gate;
-            await route.continue();
-        } finally {forwarded();}
-    };
-    await page.route(pattern,handler);
-    try {
-        await Promise.all([page.waitForRequest(predicate,{timeout:10000}),trigger()]);
-        await check();
-    } finally {
-        release();
-        if(matched)await done;
-        await page.unrouteAll({behavior:'wait'});
-    }
 }
 async function assertPopupBusy(page,dialog) {
     const close=q(dialog,'popup-close');
@@ -951,6 +1005,186 @@ async function changeWithPassword(root) {
                             assert.deepEqual(attempts,[popup?'POST':'GET'],'Unexpected replay on recovery navigation');
                         }finally{await page.unrouteAll({behavior:'wait'});}
                     }
+                });
+                await probe(browser,'shared primary action geometry and isolated host focus '+(locale||'en_US'),async page=>{
+                    const url=new URL(fixture.account);url.searchParams.set('ach_accounts_method','password');
+                    await page.goto(url.href);
+                    const root=page.locator('.ach-accounts').first();
+                    const form=root.locator('form[data-ach-native-method=password]');
+                    const primary=form.locator('.ach-accounts-primary');
+                    const identifier=form.locator('[name=username]'),password=form.locator('[name=password]');
+                    // Representative host rule: preserve the host's own input ring,
+                    // even when the site declares it important and loads it late.
+                    await page.addStyleTag({content:'input:focus-visible{outline:3px solid blue!important;outline-offset:-3px!important}'});
+                    await form.locator('.ach-field label').first().click();
+                    assert.equal(await identifier.evaluate(e=>e===document.activeElement),true);
+                    await fieldGeometry(page,'host outline pointer',{required:true});
+                    await page.keyboard.press('Tab');
+                    assert.equal(await password.evaluate(e=>e===document.activeElement),true);
+                    await fieldGeometry(page,'host outline keyboard',{required:true});
+                    await password.focus();
+                    await fieldGeometry(page,'host outline programmatic',{required:true});
+                    // Compare the same native primary styling on the two semantic
+                    // elements, without changing the application's navigation.
+                    const geometry=await primary.evaluate(e=>{
+                        const anchor=document.createElement('a');
+                        anchor.className=e.className;anchor.href='#fixture';
+                        anchor.textContent=e.textContent;e.after(anchor);
+                        const measure=node=>{
+                            const style=getComputedStyle(node),rect=node.getBoundingClientRect();
+                            const range=document.createRange();range.selectNodeContents(node);
+                            const text=range.getBoundingClientRect();
+                            return {display:style.display,align:style.alignItems,justify:style.justifyContent,
+                                height:rect.height,centerError:Math.abs((text.top+text.bottom-rect.top-rect.bottom)/2),
+                                line:style.lineHeight,font:style.fontFamily,background:style.backgroundColor,
+                                color:style.color,radius:style.borderRadius,decoration:style.textDecorationLine};
+                        };
+                        const values=[measure(e),measure(anchor)];anchor.remove();return values;
+                    });
+                    for(const g of geometry){
+                        assert.equal(g.display,'flex');assert.equal(g.align,'center');assert.equal(g.justify,'center');
+                        assert.ok(g.height>=44&&g.centerError<=3,'Primary text not vertically centered: '+JSON.stringify(g));
+                        assert.equal(g.decoration,'none');
+                    }
+                    const [button,anchor]=geometry;
+                    for(const key of ['line','font','background','color','radius'])assert.equal(anchor[key],button[key],'Different primary '+key);
+                    assert.ok(Math.abs(anchor.height-button.height)<=1,'Different primary height');
+                    await screenshot(page,'shared-controls-'+(locale||'en_US'));
+                    // Native input remains outside the plugin component.
+                    const native=await page.evaluate(()=>{
+                        const field=document.createElement('input');document.body.append(field);
+                        field.focus();const style=getComputedStyle(field);
+                        const result={outline:style.outlineStyle,width:style.outlineWidth};field.remove();return result;
+                    });
+                    assert.equal(native.outline,'solid');assert.equal(native.width,'3px');
+                    // An embedded theme can supply white button text without
+                    // an accent token. Verify the visible ring on the actual
+                    // host surface, rather than just checking outline width.
+                    await page.goto(fixture.shortcode);
+                    const embedded=page.locator('.ach-accounts .ach-accounts-primary:visible:enabled').first();
+                    await embedded.waitFor();
+                    await page.keyboard.press('Tab');
+                    await embedded.focus();
+                    await settleActionTransitions(embedded);
+                    const ring=await embedded.evaluate(e=>{
+                        const style=getComputedStyle(e);
+                        let parent=e.parentElement,background='rgb(255, 255, 255)';
+                        while(parent){
+                            const color=getComputedStyle(parent).backgroundColor;
+                            if(/^rgb\(/.test(color)){background=color;break;}
+                            parent=parent.parentElement;
+                        }
+                        const luminance=color=>{
+                            const rgb=color.match(/[\d.]+/g).slice(0,3).map(n=>{
+                                const c=Number(n)/255;
+                                return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
+                            });
+                            return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+                        };
+                        const a=luminance(style.outlineColor),b=luminance(background);
+                        return {focused:e===document.activeElement,keyboard:e.matches(':focus-visible'),
+                            width:parseFloat(style.outlineWidth),style:style.outlineStyle,
+                            color:style.outlineColor,background,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+                    });
+                    assert.ok(ring.focused&&ring.keyboard&&ring.width>=2&&ring.style==='solid'&&ring.contrast>=3,
+                        'Invisible embedded primary focus: '+JSON.stringify(ring));
+                    await screenshot(page,'embedded-primary-keyboard-'+(locale||'en_US'));
+                });
+                await probe(browser,'runtime appearance focus and real primary states '+(locale||'en_US'),async page=>{
+                    const url=new URL(fixture.account);url.searchParams.set('ach_accounts_method','password');
+                    try{
+                        for(const appearance of ['inherit','light','dark']){
+                            command('appearance',appearance);
+                            for(const embedded of [false,true]){
+                                await page.goto(embedded?fixture.shortcode:url.href);
+                                let container=page.locator('.ach-auth-shell');
+                                if(embedded){
+                                    container=page.locator('[data-ach-embedded]').first();
+                                    await container.locator('a[data-ach-native-link],a[data-ach-method]').filter({hasText:locale?/ورود با رمز عبور/:/Sign in with password/}).first().click();
+                                }
+                                const form=container.locator('form[data-ach-native-method=password]');
+                                await form.waitFor();
+                                const root=form.locator('xpath=ancestor::section[contains(@class,"ach-accounts")][1]');
+                                const identifier=form.locator('[name=username]'),password=form.locator('[name=password]');
+                                const eye=form.locator('[data-ach-password-visibility]');
+                                if(appearance!=='inherit'){
+                                    assert.match(await root.evaluate(e=>getComputedStyle(e).fontFamily),/ACHAccountLocal/);
+                                    assert.equal(await root.evaluate(e=>getComputedStyle(e).getPropertyValue('--ach-accent').trim()),'#ffffff');
+                                    assert.equal(await form.locator('.ach-field').first().evaluate(e=>getComputedStyle(e).borderRadius),'17px');
+                                    await page.evaluate(()=>document.fonts.ready);
+                                    assert.ok(await page.evaluate(()=>[...document.fonts].some(f=>f.family==='ACHAccountLocal'&&f.status==='loaded')),'Local font not loaded');
+                                }
+                                if(appearance==='dark')assert.equal(await root.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(23, 23, 23)');
+                                await page.addStyleTag({content:'input:focus-visible{outline:3px solid blue!important;outline-offset:-3px!important}'});
+                                await form.locator('.ach-field label').first().click();
+                                await fieldGeometry(page,'appearance pointer '+appearance,{required:true});
+                                await page.keyboard.press('Tab');
+                                assert.equal(await password.evaluate(e=>e===document.activeElement),true);
+                                await fieldGeometry(page,'appearance keyboard '+appearance,{required:true});
+                                await page.keyboard.press('Tab');
+                                assert.equal(await eye.evaluate(e=>e===document.activeElement),true);
+                                await fieldGeometry(page,'appearance reveal '+appearance,{required:true});
+                                await password.focus();
+                                await fieldGeometry(page,'appearance programmatic '+appearance,{required:true});
+                                await screenshot(page,'runtime-focus-'+appearance+'-'+(embedded?'embedded':'standalone')+'-'+(locale||'en_US'));
+                            }
+                        }
+                        // Real password-reset flow provides the actual primary
+                        // submit and actual success anchor in both palette modes.
+                        for(const [appearance,embedded] of [['inherit',false],['light',false],['inherit',true],['light',true]]){
+                            command('appearance',appearance);
+                            await page.goto(embedded?fixture.shortcode:fixture.account);
+                            const container=embedded?page.locator('[data-ach-embedded]').first():page.locator('.ach-auth-shell');
+                            const initial=container.locator('[data-ach-accounts][data-surface=login]');
+                            await q(initial,'reset').click();
+                            const root=container.locator('[data-ach-accounts][data-initial-purpose=password_reset]');
+                            await q(root,'mobile').waitFor();
+                            const explicit=appearance==='light',name=appearance+'-'+(embedded?'embedded':'standalone')+'-'+(locale||'en_US');
+                            // Reproduce the applicable host specificity even if a
+                            // particular theme configuration does not emit it.
+                            if(explicit)await page.addStyleTag({content:'body .ach-accounts .wp-block-button button.wp-element-button:hover,body .ach-accounts .wp-block-button a.wp-element-button:hover,body .ach-accounts .wp-block-button button.wp-element-button:active,body .ach-accounts .wp-block-button a.wp-element-button:active{background-color:#0077cc;color:white;border-radius:0}'});
+                            await q(root,'mobile').fill(phone(1));
+                            const submit=q(root,'submit');
+                            const button=await primaryStates(page,submit,locale,explicit);
+                            await duringRequest(page,req=>new URLSearchParams(req.postData()||'').get('operation')==='issue',
+                                ()=>submit.click(),async()=>{
+                                    await primaryGeometry(submit,'real pending send',{explicit,busy:true});
+                                    const prior=await submit.evaluate(e=>({text:e.textContent,width:e.style.inlineSize}));
+                                    try{
+                                        await submit.evaluate((e,rtl)=>{
+                                            e.style.inlineSize='220px';e.textContent=rtl?'در حال ارسال کد تأیید شماره موبایل حساب کاربری':'Sending the mobile account verification code';
+                                        },Boolean(locale));
+                                        await primaryGeometry(submit,'multiline pending send',{explicit,busy:true,multiline:true});
+                                        await screenshot(page,'primary-loading-'+name);
+                                    }finally{await submit.evaluate((e,prior)=>{e.textContent=prior.text;e.style.inlineSize=prior.width;},prior);}
+
+                                });
+                            await q(root,'code').waitFor();
+                            const record=JSON.parse(fs.readFileSync(path.join(dir,'browser-otp.json'),'utf8'));
+                            assert.ok([phone(1),'+98'+phone(1).slice(1)].includes(record.mobile));
+                            await q(root,'code').fill(record.code);
+                            await submit.click();
+                            await q(root,'reset-new').waitFor();
+                            const next='fixture-appearance-reset-password-456';
+                            await q(root,'reset-new').fill(next);
+                            await q(root,'reset-confirm').fill(next);
+                            await submit.click();
+                            const success=q(root,'success-continue');
+                            await success.waitFor();
+                            assert.equal(await success.evaluate(e=>e.tagName),'A');
+                            const anchor=await primaryStates(page,success,locale,explicit);
+                            for(const shape of ['single','multi'])for(const state of ['normal','hover','active','keyboard']){
+                                const a=anchor[shape][state],b=button[shape][state];
+                                for(const key of ['font','line','radius','color','background'])assert.equal(a[key],b[key],shape+' '+state+' primary parity '+key);
+                                assert.ok(Math.abs(a.height-b.height)<=1,shape+' '+state+' primary height mismatch');
+                            }
+                            await screenshot(page,'actual-success-'+name);
+                            const href=await success.evaluate(e=>e.href);
+                            await success.click();
+                            await page.waitForURL(u=>u.href===href);
+                            await q(page.locator('.ach-auth-shell [data-ach-accounts][data-surface=login]'),'mobile').waitFor();
+                        }
+                    }finally{command('appearance','inherit');}
                 });
                 await probe(browser,'compact native fields and intrinsic growth '+(locale||'en_US'),async page=>{
                     const url=new URL(fixture.account);url.searchParams.set('ach_accounts_method','password');

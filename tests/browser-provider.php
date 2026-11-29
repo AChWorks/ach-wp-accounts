@@ -5,10 +5,18 @@ if (!getenv('ACH_BROWSER_URL') || !getenv('ACH_TEST_DIR') || DB_NAME!=='accounts
 }
 add_filter('pre_wp_mail','__return_true',PHP_INT_MAX);
 add_action('wp_enqueue_scripts',static function(): void {
-    if (!get_option('fixture_ux_typography')) { return; }
-    wp_register_style('fixture-ux-typography',false);
-    wp_enqueue_style('fixture-ux-typography');
-    wp_add_inline_style('fixture-ux-typography','body{font-family:monospace;}');
+    if (get_option('fixture_ux_typography')) {
+        wp_register_style('fixture-ux-typography',false);
+        wp_enqueue_style('fixture-ux-typography');
+        wp_add_inline_style('fixture-ux-typography','body{font-family:monospace;}');
+    }
+    if (get_option('fixture_ux_dark_surface')) {
+        // Representative dark host surface; no production theme mutation.
+        wp_register_style('fixture-ux-dark-surface',false);
+        wp_enqueue_style('fixture-ux-dark-surface');
+        wp_add_inline_style('fixture-ux-dark-surface',
+            'body,body .ach-auth-shell,body .ach-accounts{color:#f4f4f4;background-color:#171717;color-scheme:dark;}');
+    }
 },1000);
 
 add_filter('pre_http_request',static function($pre,$args,$url) {

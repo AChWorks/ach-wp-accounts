@@ -93,6 +93,34 @@ switch($mode){
         $settings['allow_password_login']=true;
         $settings['allow_email_password_reset']=$state==='restore';
         update_option(Settings::OPTION,$settings,false);break;
+    case 'appearance':
+        // Real persisted settings and a same-origin attachment, not an
+        // administrative preview or a browser-injected plugin override.
+        $mode=$argv[2]??'';
+        if(!in_array($mode,['inherit','light','dark'],true))throw new RuntimeException('Unknown appearance mode');
+        $admin=get_user_by('login','fixture_admin');
+        if(!$admin)throw new RuntimeException('Missing fixture administrator');
+        wp_set_current_user($admin->ID);
+        $fontId=0;
+        if($mode!=='inherit'){
+            $fontId=(int)get_option('fixture_ux_font_id');
+            if(!$fontId){
+                $fonts=glob(WP_CONTENT_DIR.'/themes/*/assets/fonts/*/*.woff2');
+                if(!$fonts)throw new RuntimeException('Local fixture font missing');
+                $uploads=wp_upload_dir();
+                if($uploads['error'])throw new RuntimeException($uploads['error']);
+                $path=$uploads['path'].'/fixture-ux-local-font.woff2';
+                if(!copy($fonts[0],$path))throw new RuntimeException('Could not copy fixture font');
+                $fontId=wp_insert_attachment(['post_title'=>'Fixture UX font','post_mime_type'=>'font/woff2','post_status'=>'inherit'],$path);
+                if(!is_int($fontId)||$fontId<1)throw new RuntimeException('Fixture font attachment failed');
+                update_attached_file($fontId,$path);
+                update_option('fixture_ux_font_id',$fontId);
+            }
+        }
+        Settings::update(['appearance'=>['accent'=>$mode==='inherit'?'':'#ffffff',
+            'font_id'=>$fontId,'radius'=>$mode==='inherit'?null:17]],$settings['revision']);
+        update_option('fixture_ux_dark_surface',$mode==='dark');
+        break;
     case 'typography':
         if (!in_array($argv[2]??'',['on','off'],true)) throw new RuntimeException('Unknown typography fixture state');
         update_option('fixture_ux_typography',$argv[2]==='on');break;

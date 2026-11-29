@@ -5,6 +5,7 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright');
 const {fieldGeometry}=require('./browser-field-geometry.cjs');
+const {duringRequest}=require('./browser-interaction.cjs');
 const base = process.env.ACH_BROWSER_URL;
 const dir = process.env.ACH_TEST_DIR;
 assert.match(base, /^https:\/\/127\.0\.0\.1:\d+$/);
@@ -23,6 +24,45 @@ async function capture(page,name,locator=null) {
     const options={path:path.join(process.env.ACH_UI_EVIDENCE_DIR,name+'.jpg'),type:'jpeg',quality:75,animations:'disabled'};
     if(locator)await locator.screenshot(options);
     else await page.screenshot(options);
+}
+// The real Classic/Blocks verification root is used, not a mockup.
+async function otpLayout(page,root,rtl,label){
+    const old=page.viewportSize();
+    const font=await root.evaluate(e=>e.style.fontSize);
+    try{
+        for(const [width,size] of [[768,''],[390,''],[320,'24px']]){
+            await page.setViewportSize({width,height:844});
+            await root.evaluate((e,size)=>e.style.fontSize=size,size);
+            const layout=await root.evaluate(e=>{
+                const get=n=>e.querySelector('[data-ach-'+n+']');
+                const rect=n=>n.getBoundingClientRect();
+                const [edit,cancel,resend,masked,submit]=['edit','cancel','resend','masked','submit'].map(get);
+                const direction=getComputedStyle(e).direction;
+                const ordered=(a,b)=>{
+                    const x=rect(a),y=rect(b);
+                    if(y.top>=x.bottom-1)return true;
+                    return x.top<y.bottom&&y.top<x.bottom&&(direction==='rtl'?x.left>=y.right-1:x.right<=y.left+1);
+                };
+                const fits=n=>{
+                    const r=rect(n),range=document.createRange();range.selectNodeContents(n);
+                    return [...range.getClientRects()].every(t=>t.left>=r.left-1&&t.right<=r.right+1&&t.top>=r.top-1&&t.bottom<=r.bottom+1)
+                        &&n.scrollWidth<=n.clientWidth+1;
+                };
+                return {direction,order:ordered(edit,cancel),utilityOrder:ordered(masked,resend),
+                    fits:[edit,cancel,resend,masked,submit].every(fits)&&e.scrollWidth<=e.clientWidth+1,
+                    below:rect(edit).top>=rect(submit).bottom-1&&rect(cancel).top>=rect(submit).bottom-1,
+                    utilityBefore:rect(masked).bottom<=rect(submit).top+1&&rect(resend).bottom<=rect(submit).top+1,
+                    secondary:edit.parentElement===cancel.parentElement&&[edit,cancel].every(n=>n.classList.contains('ach-accounts-secondary')),
+                    utility:masked.parentElement===resend.parentElement,visible:[edit,cancel,resend,masked,submit].every(n=>n.getClientRects().length>0)};
+            });
+            assert.equal(layout.direction,rtl?'rtl':'ltr',label);
+            for(const key of ['order','utilityOrder','fits','below','utilityBefore','secondary','utility','visible'])assert.ok(layout[key],label+' '+width+' '+key+' '+JSON.stringify(layout));
+            await capture(page,label+'-'+width,root);
+        }
+    }finally{
+        await root.evaluate((e,font)=>e.style.fontSize=font,font);
+        await page.setViewportSize(old);
+    }
 }
 async function otp(page,mobile) {
     await page.locator(codeField).waitFor({state:'visible',timeout:20000});
@@ -464,6 +504,7 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         await page.locator('#payment_method_bacs').check();
         await page.waitForFunction(()=>!document.querySelector('form.checkout .blockUI'),{},{timeout:20000});
         await exceptionalPhoneSources(page,'#billing_phone','#place_order',mobile,'classic');
+        command('layout-cooldown','long');
         const before=page.url();
         await page.locator('#place_order').click();
         await page.locator(codeField).waitFor({state:'visible'});
@@ -472,10 +513,22 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         assert.equal(await page.locator(otpRoot+' [data-ach-cancel]').innerText(),'Cancel verification');
         assert.equal(await page.locator(otpRoot).evaluate(e=>e.previousElementSibling?.querySelector('#billing_phone')!==null &&
             e.previousElementSibling?.querySelector('#billing_phone')!==undefined),true,'Classic verification is not anchored to phone field');
+        const otpVerification=page.locator(otpRoot),resend=otpVerification.locator('[data-ach-resend]');
+        assert.equal(await resend.isDisabled(),true,'Initial resend countdown missing');
+        assert.match(await resend.innerText(),/\(\d+\)/);
+        await otpLayout(page,otpVerification,false,'checkout-actions-ltr');
+        await page.waitForFunction(()=>!document.querySelector('[data-ach-resend]').disabled,{},{timeout:15000});
+        assert.doesNotMatch(await resend.innerText(),/\(\d+\)/);
+        command('layout-cooldown','normal');
         await capture(page,'classic-checkout-code',page.locator(otpRoot));
         const sentCode=JSON.parse(fs.readFileSync(otpFile,'utf8')).code;
         await page.locator(codeField).fill((sentCode[0]==='0'?'1':'0')+sentCode.slice(1));
-        await page.locator('[data-ach-submit]').click();
+        await duringRequest(page,req=>new URLSearchParams(req.postData()||'').get('operation')==='complete',
+            ()=>page.locator('[data-ach-submit]').click(),async()=>{
+                assert.equal(await otpVerification.locator('[data-ach-form]').getAttribute('aria-busy'),'true');
+                for(const name of ['submit','resend','edit','cancel'])assert.equal(await otpVerification.locator('[data-ach-'+name+']').isDisabled(),true,'Busy control '+name);
+                await capture(page,'classic-checkout-busy',otpVerification);
+            });
         await page.waitForFunction(()=>document.querySelector('[data-ach-status]')?.dataset.error==='1');
         assert.equal(page.url(),before);
         await page.locator('#order_comments').fill('Changed after OTP started');
@@ -486,6 +539,8 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         assert.equal(await page.locator(otpRoot+' [data-ach-success-title]').innerText(),'Mobile number verified.');
         await capture(page,'classic-checkout-verified',page.locator(otpRoot));
         assert.equal(await page.locator(otpRoot+' [data-ach-cancel]').innerText(),'Close');
+        assert.equal(await page.locator(otpRoot+' [data-ach-edit]').isVisible(),false,'Edit remained visible after form closed');
+        assert.ok(await otpVerification.locator('[data-ach-cancel]').evaluate(e=>Math.abs(e.getBoundingClientRect().width-e.parentElement.getBoundingClientRect().width)<=1),'Hidden edit leaves a placeholder');
         await page.locator(otpRoot+' [data-ach-cancel]').click();
         assert.equal(await page.locator(otpRoot).isVisible(),false);
         assert.equal(await page.locator('#billing_phone').inputValue(),mobile);
@@ -894,6 +949,30 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
             await auth.locator('[data-ach-submit]').click();
             await auth.locator('.woocommerce-MyAccount-navigation').waitFor({state:'visible',timeout:20000});
             console.log('PASS: official Persian locale, RTL at 390px, LTR number/code input, keyboard focus and Persian-digit OTP sign-in');
+            // Actual Persian guest checkout, not direction flipped on the English fixture.
+            command('classic');command('layout-cooldown','long');
+            const rtlCheckout=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844}});
+            try{
+                const shopper=await rtlCheckout.newPage();
+                await addCart(shopper,fixture.classic);
+                await shopper.locator('#billing_country').selectOption('US');
+                await shopper.locator('#billing_state').selectOption('CA');
+                const fields=Object.fromEntries(Object.entries(addresses).map(([k,v])=>['#billing_'+k,v]));
+                await setFields(shopper,{...fields,'#billing_phone':'09125557794','#billing_email':'rtl-checkout@example.invalid'});
+                await shopper.locator('#payment_method_bacs').check();
+                await shopper.waitForFunction(()=>!document.querySelector('form.checkout .blockUI'),{},{timeout:20000});
+                await shopper.locator('#place_order').click();
+                const root=shopper.locator(otpRoot);
+                await root.locator(codeField).waitFor();
+                assert.match(await root.locator('[data-ach-cancel]').innerText(),/[؀-ۿ]/);
+                assert.equal(await root.locator('[data-ach-resend]').isDisabled(),true);
+                await otpLayout(shopper,root,true,'checkout-actions-rtl');
+                await shopper.waitForFunction(()=>!document.querySelector('[data-ach-resend]').disabled,{},{timeout:15000});
+                await root.locator('[data-ach-cancel]').click();
+                await root.waitFor({state:'hidden'});
+                assert.equal(await shopper.locator('#billing_phone').inputValue(),'09125557794');
+                console.log('PASS: Persian Classic OTP order, narrow/large-text wrap, resend and cancel preserve native contact');
+            }finally{await rtlCheckout.close();command('layout-cooldown','normal');}
             const rtlAdmin=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844}});
             const rtlSettings=await rtlAdmin.newPage();
             await rtlSettings.goto(base+'/wp-login.php?redirect_to='+encodeURIComponent(base+'/wp-admin/'));

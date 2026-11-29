@@ -136,6 +136,11 @@
             dispose(){disposed=true;stopTimer();ticket='';proof='';clearCredentials();clearContinuations();}
         });
         const capabilities=()=>model?.capabilities||initialCapabilities;
+        // Edit belongs to the current form; cancel/close remains independent.
+        function hideForm() {
+            form.hidden=true;
+            edit.hidden=true;
+        }
 
         function classicForm() {
             return kind === 'order-pay' ? document.querySelector('form#order_review') : document.querySelector('form.checkout');
@@ -274,7 +279,7 @@
             stopTimer();
             ticket = '';proof='';
             clearCredentials();clearContinuations();
-            form.hidden = true;
+            hideForm();
             get('retry').hidden = true;
             if (allowed) root.hidden = true;
             else if (message) {
@@ -695,6 +700,7 @@
             resendAt = 0;
             clearCredentials();
             get('masked').textContent = '';
+            get('masked').hidden = true;
             get('password-change').hidden = !(surface === 'profile' && next === 'step_up' && profileIntent==='change');
             get('cancel-profile').hidden=surface!=='profile';
             // An existing native value/field is the single visible source.
@@ -740,6 +746,7 @@
             clearPassword();
             setField(get('code-field'), code, phase === 'code');
             get('masked').textContent = masked;
+            get('masked').hidden = phase !== 'code' || !masked;
             current.hidden = phase !== 'failed' || !masked;
             current.querySelector('bdi').textContent = masked;
             get('identity-icon').textContent = '';
@@ -763,7 +770,7 @@
             proof=result.proof;phase=result.outcome==='profile_required'?'profile_fields':'reset_fields';
             expiresAt=0;resendAt=0;clearCredentials();
             for(const [name,input] of [['mobile',mobile],['password',password],['login',login],['code',code]])setField(get(name+'-field'),input,false);
-            edit.hidden=true;resend.hidden=true;current.hidden=true;
+            edit.hidden=true;resend.hidden=true;get('masked').hidden=true;current.hidden=true;
             if(phase==='profile_fields'){
                 if(!checkout)setTitle(strings.profile_required);
                 desc.hidden=!checkout;desc.textContent=checkout?strings.profile_required:'';get('profile-fields').hidden=false;
@@ -785,7 +792,7 @@
         function successState(message, {redirect=false,reset=false,title=strings.success_title}={}) {
             stopTimer();hideMethods();clearContinuations();
             phase='success';ticket='';proof='';clearCredentials();
-            form.hidden=true;get('title').hidden=true;desc.hidden=true;current.hidden=true;
+            hideForm();get('title').hidden=true;desc.hidden=true;current.hidden=true;
             const methods=externalMethods();if(methods)methods.hidden=true;
             if(get('recovery'))get('recovery').hidden=true;
             if(get('cancel'))get('cancel').hidden=true;
@@ -926,7 +933,7 @@
         function uncertainCompletion(message) {
             stopTimer();clearCredentials();clearContinuations();
             ticket='';proof='';phase='uncertain';uncertaintyMessage=message;
-            form.hidden=true;desc.hidden=true;current.hidden=true;
+            hideForm();desc.hidden=true;current.hidden=true;
             hideMethods();
             if(surface==='profile')get('cancel-profile').hidden=false;
             get('retry').textContent=checkout?strings.continue_checkout:strings.review_status;
@@ -1096,7 +1103,7 @@
 
         function profileView(reconciled = false) {
             clearSuccess();clearContinuations();hideMethods();stopTimer();
-            phase='profile';ticket='';proof='';uncertaintyMessage='';clearCredentials();form.hidden=true;
+            phase='profile';ticket='';proof='';uncertaintyMessage='';clearCredentials();hideForm();
             desc.textContent=model.has_mobile?(model.mobile_verified?strings.verified:strings.unverified):strings.no_mobile;
             current.hidden=!model.has_mobile;
             current.querySelector('bdi').textContent=model.masked_mobile||'';
@@ -1113,7 +1120,7 @@
             const reviewing=phase==='uncertain'||Boolean(recoveryUncertain);
             get('retry').hidden = true;
             clearSuccess();submit.hidden = false;
-            if(surface!=='login'||phase==='uncertain')form.hidden=true;
+            if(surface!=='login'||phase==='uncertain')hideForm();
             if(phase==='uncertain')desc.hidden=true;
             if(reviewing)lock(true);
             submit.disabled=true;
@@ -1134,7 +1141,7 @@
                 if(disposed)return;
                 if (model.authenticated) {
                     const native = get('native-link');if(native)native.hidden=true;
-                    if(surface==='login'){form.hidden=true;hideMethods();desc.hidden=false;desc.textContent=strings.signed_in;return;}
+                    if(surface==='login'){hideForm();hideMethods();desc.hidden=false;desc.textContent=strings.signed_in;return;}
                     if(surface==='profile'){profileView(true);return;}
                 } else if (surface !== 'profile') mode(initialPurpose);
                 else if(recoveryUncertain||phase==='uncertain'){
@@ -1310,9 +1317,10 @@
         const mark=document.createElement('span');mark.className='ach-success-mark';
         mark.setAttribute('aria-hidden','true');mark.textContent='✓';
         const title=document.createElement('strong');title.textContent=strings.signed_in;
-        const link=document.createElement('a');link.className='button ach-accounts-primary';
+        const action=document.createElement('div');action.className='wp-block-button ach-primary-wrap';
+        const link=document.createElement('a');link.className='wp-block-button__link wp-element-button ach-accounts-primary';
         link.href=destination.href;link.textContent=strings.success_continue;
-        status.append(mark,title,link);panel.append(status);
+        action.append(link);status.append(mark,title,action);panel.append(status);
         const brand=shell.querySelector('.ach-auth-brand');
         if(brand)shell.replaceChildren(brand,panel);else shell.replaceChildren(panel);
         status.focus({preventScroll:true});
