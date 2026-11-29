@@ -839,6 +839,16 @@ async function changeWithPassword(root) {
                             await form.waitFor();
                             target=await form.evaluate(e=>e.action);
                             expected=await shell.evaluate(e=>e.dataset.achReturn);
+                            // An embedded host can change its own history while
+                            // the popup stays mounted. Make the retained return
+                            // a distinct URL so the actual GET is observable
+                            // rather than a same-URL reload optimized by Chromium.
+                            await page.evaluate(()=>{
+                                const host=new URL(location.href);
+                                host.searchParams.set('fixture-host-view','changed');
+                                history.replaceState(history.state,'',host.href);
+                            });
+                            assert.notEqual(page.url(),expected);
                             await form.locator('[autocomplete=username]').fill('inert-fixture-input');
                             await form.locator('[autocomplete=current-password]').fill('inert-fixture-value');
                             trigger=form.locator('button[type=submit]');
@@ -933,15 +943,18 @@ async function changeWithPassword(root) {
                                 await page.mouse.move(0,0);await page.mouse.up();throw error;
                             }
                             assert.deepEqual(navigations,[],'Unexpected automatic navigation');
-                            // A same-URL host return and its history initialization
-                            // can produce a null Playwright navigation response.
-                            // Require a new document plus the real GET request.
+                            // Independently require a new document and the
+                            // actual GET observed at the request boundary.
                             const before=await page.evaluate(()=>performance.timeOrigin);
                             await page.mouse.up();
                             await page.waitForFunction(old=>performance.timeOrigin!==old,before);
                             assert.ok(navigations.length>0,'No recovery document request: '+JSON.stringify({expected,navigations}));
                             assert.deepEqual(navigations[0],{url:expected,method:'GET'});
                             assert.ok(navigations.every(r=>r.method==='GET'),'Unexpected native POST during recovery');
+                            if(popup){
+                                await page.waitForURL(expected);
+                                await page.locator('dialog').waitFor({state:'hidden'});
+                            }
                             assert.deepEqual(attempts,[popup?'POST':'GET'],'Unexpected replay on recovery navigation');
                         }finally{await page.unrouteAll({behavior:'wait'});}
                     }
