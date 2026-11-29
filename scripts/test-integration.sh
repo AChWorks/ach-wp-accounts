@@ -58,8 +58,8 @@ mariadb --no-defaults --socket="$socket" -uroot -e "CREATE DATABASE accounts_fix
 mkdir "$lab/wordpress/wp-content/plugins/ach-wp-accounts"
 if [[ "${ACH_BASELINE_UPGRADE:-0}" == 1 ]]; then
     [[ "${COMPATIBILITY_ONLY:-0}" != 1 && "${ACH_BROWSER_ONLY:-0}" != 1 ]]
-    baseline="$(git -C "$repo" rev-parse 'v0.3.0^{commit}')"
-    [[ "$baseline" == 6904c4ea4ca5f9acc4ddd7845bbd5bb7f8e3e0d3 ]]
+    baseline="$(git -C "$repo" rev-parse 'v0.4.0^{commit}')"
+    [[ "$baseline" == eaa871555eac536f82238fa90032161ea196e3ce ]]
     git -C "$repo" archive "$baseline" ach-wp-accounts.php includes assets languages | tar -xf - -C "$lab/wordpress/wp-content/plugins/ach-wp-accounts/"
     echo "Exact baseline $baseline"
 else
