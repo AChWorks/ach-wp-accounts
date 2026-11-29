@@ -472,6 +472,18 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         assert.equal(await page.locator(otpRoot+' [data-ach-cancel]').innerText(),'Cancel verification');
         assert.equal(await page.locator(otpRoot).evaluate(e=>e.previousElementSibling?.querySelector('#billing_phone')!==null &&
             e.previousElementSibling?.querySelector('#billing_phone')!==undefined),true,'Classic verification is not anchored to phone field');
+        const controlLayout=await page.locator(otpRoot).evaluate(root=>{
+            const get=name=>root.querySelector('[data-ach-'+name+']');
+            const rect=e=>e.getBoundingClientRect();
+            const edit=get('edit'),cancel=get('cancel'),resend=get('resend'),masked=get('masked'),submit=get('submit');
+            const visible=e=>e.getClientRects().length>0;
+            return {edit:visible(edit),cancel:visible(cancel),resend:visible(resend),masked:visible(masked),
+                secondary:edit.parentElement===cancel.parentElement&&[edit,cancel].every(e=>e.classList.contains('ach-accounts-secondary')),
+                utility:masked.parentElement===resend.parentElement&&rect(resend).bottom<=rect(submit).top+1,
+                below:rect(edit).top>=rect(submit).bottom&&rect(cancel).top>=rect(submit).bottom,
+                noOverflow:root.scrollWidth<=root.clientWidth+1};
+        });
+        assert.ok(Object.values(controlLayout).every(Boolean),'Checkout action geometry: '+JSON.stringify(controlLayout));
         await capture(page,'classic-checkout-code',page.locator(otpRoot));
         const sentCode=JSON.parse(fs.readFileSync(otpFile,'utf8')).code;
         await page.locator(codeField).fill((sentCode[0]==='0'?'1':'0')+sentCode.slice(1));
@@ -486,6 +498,7 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         assert.equal(await page.locator(otpRoot+' [data-ach-success-title]').innerText(),'Mobile number verified.');
         await capture(page,'classic-checkout-verified',page.locator(otpRoot));
         assert.equal(await page.locator(otpRoot+' [data-ach-cancel]').innerText(),'Close');
+        assert.equal(await page.locator(otpRoot+' [data-ach-edit]').isVisible(),false,'Edit remained visible after form closed');
         await page.locator(otpRoot+' [data-ach-cancel]').click();
         assert.equal(await page.locator(otpRoot).isVisible(),false);
         assert.equal(await page.locator('#billing_phone').inputValue(),mobile);

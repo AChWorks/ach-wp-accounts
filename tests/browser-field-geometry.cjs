@@ -25,7 +25,7 @@ async function fieldGeometry(page,label,{required=false,compact=false}={}){
                 floated,expectedFloat:input.value!==''||node.contains(document.activeElement),focused:node.contains(document.activeElement),
                 labelText:label.textContent.trim(),placeholder:input.getAttribute('placeholder'),disabled:input.disabled,
                 border:px(ws,'borderTopWidth'),style:ws.borderTopStyle,innerBorder:px(is,'borderTopWidth')+px(is,'borderBottomWidth')+px(is,'borderLeftWidth')+px(is,'borderRightWidth'),
-                shadow:is.boxShadow,rootFont:px(getComputedStyle(document.documentElement),'fontSize')};
+                shadow:is.boxShadow,innerOutline:is.outlineStyle,innerOutlineWidth:px(is,'outlineWidth'),inputFocused:input===document.activeElement,rootFont:px(getComputedStyle(document.documentElement),'fontSize')};
         });
     });
     const center=r=>r.y+r.h/2;
@@ -69,6 +69,8 @@ async function fieldGeometry(page,label,{required=false,compact=false}={}){
         assert.ok(f.input.h>=f.inputLine-1,name+': text line clipped');
         assert.equal(f.innerBorder,0,name+': duplicate input border');
         assert.equal(f.shadow,'none',name+': duplicate input shadow');
+        assert.equal(f.innerOutline,'none',name+': duplicate input outline');
+        if(f.inputFocused)assert.equal(f.innerOutlineWidth,0,name+': duplicate focused input outline width');
         if(f.eye){
             assert.ok(f.eye.w>=43&&f.eye.h>=43,name+': reveal target too small');
             assert.ok(separated(f.eye,f.input)&&separated(f.eye,f.label),name+': eye overlaps label/value');

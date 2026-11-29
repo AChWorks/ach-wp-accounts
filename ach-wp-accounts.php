@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ACh WP Accounts
  * Description: Verified mobile identity and native WordPress account integration.
- * Version: 0.4.3
+ * Version: 0.4.4
  * Update URI: https://github.com/AChWorks/ach-wp-accounts
  * Requires at least: 6.3
  * Requires PHP: 8.1

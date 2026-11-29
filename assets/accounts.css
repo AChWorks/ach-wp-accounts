@@ -58,7 +58,10 @@
     text-align:var(--ach-field-align,start);
 }
 .ach-accounts .ach-field-slot > .ach-field > input:not([type="hidden"]):not([type="checkbox"]):focus {
-    border:0; outline:none; box-shadow:none; background:transparent;
+    border:0; box-shadow:none; background:transparent;
+    /* The outer field is the focus indicator. A host may explicitly mark its
+       input outline important; do not let that draw a second interior ring. */
+    outline:0 none!important;
 }
 /* Reserve the ordinary half-legend space while the label is inside.
    The actual field outline and its centered value do not jump on focus.
@@ -98,23 +101,36 @@
 .ach-accounts .ach-field-eye:disabled { opacity:.55; cursor:not-allowed; }
 .ach-field-eye[aria-pressed="false"] .ach-eye-hide,
 .ach-field-eye[aria-pressed="true"] .ach-eye-show { display:none; }
-.ach-accounts .ach-accounts-primary {
-    display:block; inline-size:100%; max-inline-size:100%; min-block-size:2.75rem;
-    font:inherit; font-weight:600; text-align:center; white-space:normal;
+/* Native button classes supply host palette; component geometry stays owned
+   even against theme WooCommerce selectors such as .woocommerce-js a.button. */
+.ach-accounts .ach-accounts-primary,
+.ach-accounts .button.ach-accounts-primary {
+    display:flex; align-items:center; justify-content:center; gap:.5em;
+    inline-size:100%; max-inline-size:100%; min-inline-size:0; min-block-size:44px;
+    block-size:auto; margin:0; padding:.65em 1em;
+    font:inherit; font-weight:600; line-height:1.5; text-align:center;
+    white-space:normal; overflow-wrap:anywhere; text-decoration:none;
+    text-transform:none;
 }
 :where(.ach-accounts .ach-accounts-primary) {
-    border:1px solid transparent; border-radius:var(--ach-radius,.5rem); padding:.65rem 1rem;
-    background:#135e96; color:#fff; cursor:pointer; box-shadow:none;
-}
-.ach-auth-shell .ach-accounts .ach-accounts-primary {
-    border-radius:var(--ach-radius,.5rem);
+    border:1px solid transparent; border-radius:var(--ach-radius,.5rem);
+    background:var(--ach-accent,#135e96); color:var(--ach-on-accent,#fff);
+    cursor:pointer; box-shadow:none;
 }
 .ach-accounts .ach-accounts-primary:not(:disabled):hover { filter:brightness(.94); }
 .ach-accounts .ach-accounts-primary:disabled { cursor:not-allowed; opacity:.72; }
 .ach-accounts [aria-busy="true"] .ach-accounts-primary { cursor:wait; }
 .ach-accounts .ach-accounts-actions {
-    display:flex; flex-wrap:wrap; justify-content:space-between; gap:.5rem; margin-block:.35rem;
+    display:flex; flex-wrap:wrap; align-items:stretch; gap:.5rem;
 }
+.ach-accounts .ach-accounts-actions:has(> :not([hidden])) { margin-block-start:.65rem; }
+.ach-accounts .ach-accounts-actions > .ach-accounts-secondary { flex:1 1 10rem; min-inline-size:0; }
+.ach-accounts .ach-accounts-utility {
+    display:flex; flex-wrap:wrap; align-items:center; gap:.25rem .75rem;
+}
+.ach-accounts .ach-accounts-utility:has(> :not([hidden])) { margin-block:.25rem .5rem; }
+.ach-accounts .ach-accounts-utility > [data-ach-resend] { margin-inline-start:auto; }
+.ach-accounts .ach-accounts-utility > [data-ach-masked] { font-variant-numeric:tabular-nums; min-inline-size:0; }
 /* One owned text-action contract, regardless of native anchor/button
    semantics. Theme typography is inherited; keyboard focus stays visible. */
 .ach-accounts button.ach-accounts-link, .ach-accounts-dialog button.ach-accounts-link {
@@ -144,19 +160,13 @@
 }
 .ach-accounts button.ach-accounts-link:disabled,
 .ach-accounts-dialog button.ach-accounts-link:disabled { opacity:.65; cursor:not-allowed; }
-.ach-accounts a.ach-accounts-primary {
-    display:block; text-decoration:none; font:inherit; font-weight:600;
-    background-color:var(--ach-accent,#135e96); color:var(--ach-on-accent,#fff);
-}
-.ach-accounts a.ach-accounts-primary:is(:hover,:focus,:active) {
-    color:var(--ach-on-accent,#fff); text-decoration:none;
-}
+.ach-accounts .ach-accounts-primary:is(:hover,:focus,:active) { text-decoration:none; }
 .ach-accounts .ach-accounts-secondary {
     appearance:none; display:inline-flex; align-items:center; justify-content:center;
     max-inline-size:100%; min-block-size:2.75rem; padding:.5rem .85rem;
     border:1px solid color-mix(in srgb,currentColor 35%,transparent);
     border-radius:var(--ach-radius,.5rem); background:transparent; box-shadow:none;
-    color:inherit; font:inherit; font-weight:500; text-align:center; text-decoration:none;
+    color:inherit; font:inherit; font-weight:500; line-height:1.5; text-align:center; text-decoration:none;
     white-space:normal; cursor:pointer; overflow-wrap:anywhere;
 }
 .ach-accounts .ach-accounts-secondary:hover:not(:disabled) {
@@ -165,13 +175,13 @@
     background:color-mix(in srgb,currentColor 5%,transparent); border-color:currentColor;
 }
 .ach-accounts .ach-accounts-secondary:disabled { opacity:.65; cursor:not-allowed; }
-:is(.ach-accounts,.ach-auth-progress) :is(a.ach-accounts-native,button.ach-accounts-link,a.ach-accounts-primary,.ach-accounts-secondary):focus:not(:focus-visible),
+:is(.ach-accounts,.ach-auth-progress) :is(a.ach-accounts-native,button.ach-accounts-link,.ach-accounts-primary,.ach-accounts-secondary):focus:not(:focus-visible),
 .ach-accounts-dialog button.ach-accounts-link:focus:not(:focus-visible),
 .ach-auth-methods a:focus:not(:focus-visible),
 .ach-auth-brand a:focus:not(:focus-visible) {
     outline:none; box-shadow:none; text-decoration:none;
 }
-:is(.ach-accounts,.ach-auth-progress) :is(a.ach-accounts-native,button.ach-accounts-link,a.ach-accounts-primary,.ach-accounts-secondary):focus-visible,
+:is(.ach-accounts,.ach-auth-progress) :is(a.ach-accounts-native,button.ach-accounts-link,.ach-accounts-primary,.ach-accounts-secondary):focus-visible,
 .ach-accounts-dialog button.ach-accounts-link:focus-visible,
 .ach-auth-methods a:focus-visible,
 .ach-auth-brand a:focus-visible {
@@ -208,7 +218,9 @@
 .ach-accounts [data-feedback="success"] {
     --ach-feedback-border:#13784b; --ach-feedback-bg:#ecfdf3; --ach-feedback-text:#11643e;
 }
-.ach-accounts :focus-visible, .ach-accounts-dialog :focus-visible, .ach-auth-shell :focus-visible {
+/* Shared fields own their input focus; the generic fallback must not target
+   the interior of those components. */
+:is(.ach-accounts,.ach-accounts-dialog,.ach-auth-shell) :focus-visible:not(.ach-field > input):not(.ach-field-eye) {
     outline:2px solid var(--ach-accent,currentColor); outline-offset:3px;
 }
 .ach-accounts-dialog {
@@ -250,7 +262,7 @@
 }
 .ach-accounts[data-surface="profile"] [data-ach-current] bdi { font-variant-numeric:tabular-nums; }
 .ach-accounts[data-surface="profile"] [data-ach-identity-icon] { font-size:1.15em; }
-.ach-accounts[data-surface="profile"] .ach-accounts-secondary { flex:none; }
+.ach-accounts[data-surface="profile"] .ach-profile-identity > .ach-accounts-secondary { flex:none; }
 .ach-accounts [data-ach-identity-icon][data-verified="1"], .ach-success-mark { color:#13784b; }
 .ach-accounts [data-ach-identity-icon][data-verified="0"] { color:#995900; }
 .ach-accounts [data-ach-success] { display:grid; justify-items:center; text-align:center; gap:.65rem; padding:1.25rem .5rem; }
@@ -329,6 +341,7 @@ body.ach-auth-body {
     border-radius:50%; margin-inline-end:.5em; vertical-align:-.08em;
     animation:ach-spin .8s linear infinite;
 }
+.ach-accounts .ach-accounts-primary::before { flex:none; margin:0; vertical-align:initial; }
 @keyframes ach-spin { to { transform:rotate(360deg); } }
 /* Only actual same-document method replacement enters; initial content is
    immediately visible. Motion is decorative and never delays interaction. */

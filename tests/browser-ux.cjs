@@ -952,6 +952,58 @@ async function changeWithPassword(root) {
                         }finally{await page.unrouteAll({behavior:'wait'});}
                     }
                 });
+                await probe(browser,'shared primary action geometry and isolated host focus '+(locale||'en_US'),async page=>{
+                    const url=new URL(fixture.account);url.searchParams.set('ach_accounts_method','password');
+                    await page.goto(url.href);
+                    const root=page.locator('.ach-accounts').first();
+                    const form=root.locator('form[data-ach-native-method=password]');
+                    const primary=form.locator('.ach-accounts-primary');
+                    const identifier=form.locator('[name=username]'),password=form.locator('[name=password]');
+                    // Representative host rule: preserve the host's own input ring,
+                    // even when the site declares it important and loads it late.
+                    await page.addStyleTag({content:'input:focus-visible{outline:3px solid blue!important;outline-offset:-3px!important}'});
+                    await form.locator('.ach-field label').first().click();
+                    assert.equal(await identifier.evaluate(e=>e===document.activeElement),true);
+                    await fieldGeometry(page,'host outline pointer',{required:true});
+                    await page.keyboard.press('Tab');
+                    assert.equal(await password.evaluate(e=>e===document.activeElement),true);
+                    await fieldGeometry(page,'host outline keyboard',{required:true});
+                    await password.focus();
+                    await fieldGeometry(page,'host outline programmatic',{required:true});
+                    // Compare the same native primary styling on the two semantic
+                    // elements, without changing the application's navigation.
+                    const geometry=await primary.evaluate(e=>{
+                        const anchor=document.createElement('a');
+                        anchor.className=e.className;anchor.href='#fixture';
+                        anchor.textContent=e.textContent;e.after(anchor);
+                        const measure=node=>{
+                            const style=getComputedStyle(node),rect=node.getBoundingClientRect();
+                            const range=document.createRange();range.selectNodeContents(node);
+                            const text=range.getBoundingClientRect();
+                            return {display:style.display,align:style.alignItems,justify:style.justifyContent,
+                                height:rect.height,centerError:Math.abs((text.top+text.bottom-rect.top-rect.bottom)/2),
+                                line:style.lineHeight,font:style.fontFamily,background:style.backgroundColor,
+                                color:style.color,radius:style.borderRadius,decoration:style.textDecorationLine};
+                        };
+                        const values=[measure(e),measure(anchor)];anchor.remove();return values;
+                    });
+                    for(const g of geometry){
+                        assert.equal(g.display,'flex');assert.equal(g.align,'center');assert.equal(g.justify,'center');
+                        assert.ok(g.height>=44&&g.centerError<=3,'Primary text not vertically centered: '+JSON.stringify(g));
+                        assert.equal(g.decoration,'none');
+                    }
+                    const [button,anchor]=geometry;
+                    for(const key of ['line','font','background','color','radius'])assert.equal(anchor[key],button[key],'Different primary '+key);
+                    assert.ok(Math.abs(anchor.height-button.height)<=1,'Different primary height');
+                    await screenshot(page,'shared-controls-'+(locale||'en_US'));
+                    // Native input remains outside the plugin component.
+                    const native=await page.evaluate(()=>{
+                        const field=document.createElement('input');document.body.append(field);
+                        field.focus();const style=getComputedStyle(field);
+                        const result={outline:style.outlineStyle,width:style.outlineWidth};field.remove();return result;
+                    });
+                    assert.equal(native.outline,'solid');assert.equal(native.width,'3px');
+                });
                 await probe(browser,'compact native fields and intrinsic growth '+(locale||'en_US'),async page=>{
                     const url=new URL(fixture.account);url.searchParams.set('ach_accounts_method','password');
                     await page.setViewportSize({width:1100,height:900});

@@ -110,7 +110,8 @@ final class Appearance
                 ($declarations ? '.ach-auth-body,.ach-accounts{'.implode(';',$declarations).'}' : '').
                 ($textAccent!=='' ? '.ach-accounts-dialog,[data-ach-embedded]{--ach-text-accent:'.$textAccent.';}' : '').
                 ($standalone ? '.ach-auth-body{'.implode(';',$standalone).'}' : '').
-                ($accent!=='' ? '.ach-accounts .ach-accounts-primary{background-color:var(--ach-accent);color:var(--ach-on-accent);}' : (!empty($theme) ? '.ach-auth-body .ach-accounts .ach-accounts-primary{background-color:var(--ach-accent);color:var(--ach-on-accent);}' : '')).
+                ($accent!=='' ? '.ach-accounts .ach-accounts-primary,.ach-accounts .button.ach-accounts-primary{background-color:var(--ach-accent);color:var(--ach-on-accent);}' : (!empty($theme) ? '.ach-auth-body .ach-accounts .ach-accounts-primary{background-color:var(--ach-accent);color:var(--ach-on-accent);}' : '')).
+                ($style['radius']!==null ? '.ach-accounts .ach-accounts-primary,.ach-accounts .button.ach-accounts-primary{border-radius:var(--ach-radius);}' : '').
                 ($fontCss!=='' ? '.ach-auth-body,.ach-accounts{font-family:var(--ach-font);}' : ($themeFont!=='' ? 'html.ach-auth-document{font-family:'.$themeFont.';}' : '')));
         }
     }

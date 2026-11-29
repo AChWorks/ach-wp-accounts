@@ -414,7 +414,7 @@ final class AuthPage
                 <?php do_action($context==='account'?'woocommerce_lostpassword_form':'lostpassword_form'); ?>
                 <?php wp_nonce_field('ach_accounts_public_reset-email','_ach_nonce'); ?>
                 <input type="hidden" name="<?php echo esc_attr(self::CORE_FORM); ?>" value="reset-email">
-                <button type="submit" class="button ach-accounts-primary"><?php esc_html_e('Send password reset link','ach-wp-accounts'); ?></button>
+                <button type="submit" class="button wp-element-button ach-accounts-primary"><?php esc_html_e('Send password reset link','ach-wp-accounts'); ?></button>
             </form>
         </section>
         <?php
@@ -457,7 +457,7 @@ final class AuthPage
             printf('<input type="hidden" name="%s" value="%s">',esc_attr(self::CORE_FORM),esc_attr($method));
         }
         ?>
-        <button class="button ach-accounts-primary" type="submit" name="<?php echo $register ? 'register' : 'login'; ?>" value="1"><?php echo esc_html($register ? __('Register','ach-wp-accounts') : __('Sign in','ach-wp-accounts')); ?></button>
+        <button class="button wp-element-button ach-accounts-primary" type="submit" name="<?php echo $register ? 'register' : 'login'; ?>" value="1"><?php echo esc_html($register ? __('Register','ach-wp-accounts') : __('Sign in','ach-wp-accounts')); ?></button>
         <?php if ($commerce) { do_action($register ? 'woocommerce_register_form_end' : 'woocommerce_login_form_end'); } ?>
         </form>
         <?php if (!$register && (Settings::flag('allow_email_password_reset') || Settings::flag('allow_mobile_password_reset'))): ?><p><a data-ach-method class="ach-accounts-native" href="<?php echo esc_url(self::url($context,$return,'forgot','password')); ?>"><?php esc_html_e('Forgot password?','ach-wp-accounts'); ?></a></p><?php endif; ?>
