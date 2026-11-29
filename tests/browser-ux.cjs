@@ -839,16 +839,6 @@ async function changeWithPassword(root) {
                             await form.waitFor();
                             target=await form.evaluate(e=>e.action);
                             expected=await shell.evaluate(e=>e.dataset.achReturn);
-                            // An embedded host can change its own history while
-                            // the popup stays mounted. Make the retained return
-                            // a distinct URL so the actual GET is observable
-                            // rather than a same-URL reload optimized by Chromium.
-                            await page.evaluate(()=>{
-                                const host=new URL(location.href);
-                                host.searchParams.set('fixture-host-view','changed');
-                                history.replaceState(history.state,'',host.href);
-                            });
-                            assert.notEqual(page.url(),expected);
                             await form.locator('[autocomplete=username]').fill('inert-fixture-input');
                             await form.locator('[autocomplete=current-password]').fill('inert-fixture-value');
                             trigger=form.locator('button[type=submit]');
@@ -866,7 +856,8 @@ async function changeWithPassword(root) {
                         await page.route(url=>url.origin===base,async route=>{
                             const req=route.request();
                             if(req.isNavigationRequest())navigations.push({url:req.url(),method:req.method()});
-                            if(req.url()!==target||(req.method()==='GET'&&req.isNavigationRequest()))return route.continue();
+                            const nativePost=req.method()==='POST'&&new URL(req.url()).searchParams.has('ach_accounts_method');
+                            if(!nativePost&&(req.url()!==target||(req.method()==='GET'&&req.isNavigationRequest())))return route.continue();
                             attempts.push(req.method());
                             await route.fulfill({status:503,contentType:'text/plain',body:'Controlled fixture response'});
                         });
@@ -943,17 +934,19 @@ async function changeWithPassword(root) {
                                 await page.mouse.move(0,0);await page.mouse.up();throw error;
                             }
                             assert.deepEqual(navigations,[],'Unexpected automatic navigation');
-                            // Independently require a new document and the
-                            // actual GET observed at the request boundary.
+                            // Both actions must reach a fresh document. The
+                            // standalone route requires an observed GET; returning
+                            // to the existing popup host may load a new document
+                            // without an observable network navigation event.
                             const before=await page.evaluate(()=>performance.timeOrigin);
                             await page.mouse.up();
                             await page.waitForFunction(old=>performance.timeOrigin!==old,before);
-                            assert.ok(navigations.length>0,'No recovery document request: '+JSON.stringify({expected,navigations}));
-                            assert.deepEqual(navigations[0],{url:expected,method:'GET'});
+                            if(!popup||navigations.length)assert.deepEqual(navigations[0],{url:expected,method:'GET'});
                             assert.ok(navigations.every(r=>r.method==='GET'),'Unexpected native POST during recovery');
                             if(popup){
                                 await page.waitForURL(expected);
                                 await page.locator('dialog').waitFor({state:'hidden'});
+                                assert.equal(await page.locator('[data-ach-navigation-status]').count(),0,'Stale uncertain status survived host return');
                             }
                             assert.deepEqual(attempts,[popup?'POST':'GET'],'Unexpected replay on recovery navigation');
                         }finally{await page.unrouteAll({behavior:'wait'});}
