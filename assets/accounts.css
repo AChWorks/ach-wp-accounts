@@ -15,59 +15,62 @@
 .ach-accounts label { display:block; margin-block:.5rem .3rem; font:inherit; font-weight:500; }
 /* Native legend supplies the notch without painting over the actual surface.
    In the empty state it has no box, so the real label shares the input's
-   grid cell. Native value/focus selectors cover restored and autofilled data. */
+   grid cell. Native value/focus selectors cover restored and autofilled data.
+   Scope the owned fieldset through its slot to keep host form-group rules
+   from overriding its outline. The grid row, not a second outer minimum,
+   provides the 44px target and intrinsic growth. */
 .ach-accounts .ach-field-slot {
     display:flow-root; min-inline-size:0; margin-block-end:.75rem;
 }
-.ach-accounts .ach-field {
+.ach-accounts .ach-field-slot > .ach-field {
     --ach-label-scale:.82;
     --ach-label-line:1.25;
     --ach-notch-half:calc(1em * var(--ach-label-scale) * var(--ach-label-line) / 2);
     display:grid; grid-auto-rows:minmax(44px,auto); grid-template-columns:minmax(0,1fr) auto;
     align-items:center; gap:0; min-inline-size:0;
-    min-block-size:max(3rem,calc(44px + .4em + 2px));
-    margin:0; padding:.2em .7em; inline-size:100%;
+    margin:0; padding:.2em .7em; inline-size:100%; font:inherit;
     border:1px solid color-mix(in srgb,currentColor 35%,transparent);
     border-radius:var(--ach-radius,.5rem);
 }
-.ach-accounts .ach-field:focus-within {
+.ach-accounts .ach-field-slot > .ach-field:focus-within {
     border-color:var(--ach-accent,currentColor);
     border-width:2px; padding:max(0px,calc(.2em - 1px)) max(0px,calc(.7em - 1px));
 }
-.ach-accounts .ach-field > legend {
+.ach-accounts .ach-field-slot > .ach-field > legend {
     float:none; display:block; inline-size:auto; max-inline-size:100%;
     margin:0; margin-block-end:calc(-.5em * var(--ach-label-line));
     padding:0 .25em; border:0; color:inherit;
     font:inherit; font-size:calc(1em * var(--ach-label-scale)); line-height:var(--ach-label-line);
 }
-.ach-accounts .ach-field:has(> .ach-field-eye:not([hidden])) > legend {
+.ach-accounts .ach-field-slot > .ach-field:has(> .ach-field-eye:not([hidden])) > legend {
     max-inline-size:calc(100% - 44px);
 }
-.ach-accounts .ach-field > legend > label {
+.ach-accounts .ach-field-slot > .ach-field > legend > label {
     display:block; margin:0; padding:0; font:inherit; font-weight:500;
     text-align:start; overflow-wrap:anywhere; cursor:text;
 }
-.ach-accounts .ach-field > input:not([type="hidden"]):not([type="checkbox"]) {
+.ach-accounts .ach-field-slot > .ach-field > input:not([type="hidden"]):not([type="checkbox"]) {
     grid-column:1; grid-row:1; margin:0; min-block-size:0; min-inline-size:0;
     inline-size:100%; max-inline-size:100%;
     block-size:auto; padding:.35em 0; border:0; border-radius:0; box-shadow:none;
     font:inherit; line-height:1.35; color:inherit; background:transparent;
+    transition-property:color,background-color;
     text-align:var(--ach-field-align,start);
 }
-.ach-accounts .ach-field > input:not([type="hidden"]):not([type="checkbox"]):focus {
+.ach-accounts .ach-field-slot > .ach-field > input:not([type="hidden"]):not([type="checkbox"]):focus {
     border:0; outline:none; box-shadow:none; background:transparent;
 }
 /* Reserve the ordinary half-legend space while the label is inside.
    The actual field outline and its centered value do not jump on focus.
    A wrapped legend still grows intrinsically; no background masking.
    Default to a legible floating label even without :has(). */
-.ach-accounts .ach-field:has(> input:placeholder-shown):not(:focus-within) {
+.ach-accounts .ach-field-slot > .ach-field:has(> input:placeholder-shown):not(:focus-within) {
     margin-block-start:var(--ach-notch-half);
 }
-.ach-accounts .ach-field:has(> input:placeholder-shown):not(:focus-within) > legend {
+.ach-accounts .ach-field-slot > .ach-field:has(> input:placeholder-shown):not(:focus-within) > legend {
     display:contents; margin:0; padding:0; font-size:inherit;
 }
-.ach-accounts .ach-field:has(> input:placeholder-shown):not(:focus-within) > legend > label {
+.ach-accounts .ach-field-slot > .ach-field:has(> input:placeholder-shown):not(:focus-within) > legend > label {
     grid-column:1; grid-row:1; align-self:center; justify-self:start;
     font-size:1em; line-height:1.35; z-index:1;
 }
@@ -91,7 +94,7 @@
     outline:2px solid var(--ach-accent,currentColor); outline-offset:-2px;
     border-radius:var(--ach-radius,.4rem);
 }
-.ach-accounts .ach-field:has(> input:disabled) label { cursor:default; }
+.ach-accounts .ach-field-slot > .ach-field:has(> input:disabled) label { cursor:default; }
 .ach-accounts .ach-field-eye:disabled { opacity:.55; cursor:not-allowed; }
 .ach-field-eye[aria-pressed="false"] .ach-eye-hide,
 .ach-field-eye[aria-pressed="true"] .ach-eye-show { display:none; }
