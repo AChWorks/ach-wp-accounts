@@ -853,12 +853,10 @@ async function changeWithPassword(root) {
                         // Intercept the controlled failure, never forward it.
                         // Observe the actual fallback at the request boundary
                         // even when it returns to the current host document.
-                        await page.route(url=>url.href===target||url.href===expected,async route=>{
+                        await page.route(url=>url.origin===base,async route=>{
                             const req=route.request();
-                            if(req.method()==='GET'&&req.isNavigationRequest()){
-                                navigations.push(req.url());
-                                return route.continue();
-                            }
+                            if(req.isNavigationRequest())navigations.push({url:req.url(),method:req.method()});
+                            if(req.url()!==target||(req.method()==='GET'&&req.isNavigationRequest()))return route.continue();
                             attempts.push(req.method());
                             await route.fulfill({status:503,contentType:'text/plain',body:'Controlled fixture response'});
                         });
@@ -935,13 +933,15 @@ async function changeWithPassword(root) {
                                 await page.mouse.move(0,0);await page.mouse.up();throw error;
                             }
                             assert.deepEqual(navigations,[],'Unexpected automatic navigation');
-                            const [response]=await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.mouse.up()]);
-                            assert.ok(response,'Recovery did not navigate to a document');
-                            let request=response.request();
-                            while(request.redirectedFrom())request=request.redirectedFrom();
-                            assert.equal(request.method(),'GET','Recovery must not replay POST');
-                            assert.equal(request.url(),expected);
-                            assert.deepEqual(navigations,[expected],'Recovery GET not observed at the request boundary');
+                            // A same-URL host return and its history initialization
+                            // can produce a null Playwright navigation response.
+                            // Require a new document plus the real GET request.
+                            const before=await page.evaluate(()=>performance.timeOrigin);
+                            await page.mouse.up();
+                            await page.waitForFunction(old=>performance.timeOrigin!==old,before);
+                            assert.ok(navigations.length>0,'No recovery document request: '+JSON.stringify({expected,navigations}));
+                            assert.deepEqual(navigations[0],{url:expected,method:'GET'});
+                            assert.ok(navigations.every(r=>r.method==='GET'),'Unexpected native POST during recovery');
                             assert.deepEqual(attempts,[popup?'POST':'GET'],'Unexpected replay on recovery navigation');
                         }finally{await page.unrouteAll({behavior:'wait'});}
                     }
