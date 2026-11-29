@@ -106,10 +106,6 @@
     max-inline-size: 28rem; margin-block: 16px; padding: 20px;
     border: 1px solid #dcdcde; border-radius: 12px;
 }
-.ach-accounts-admin .ach-admin-preview:not([data-ach-style-preview]) input {
-    box-sizing: border-box; display: block; inline-size: 100%;
-    margin-block: 6px 12px; min-block-size: 40px;
-}
 .ach-accounts-admin [data-ach-preview-primary] {
     display:block; inline-size:100%; padding:12px; border:0;
     background:#2271b1; color:#fff; border-radius:6px; font:inherit;
