@@ -219,9 +219,16 @@
     --ach-feedback-border:#13784b; --ach-feedback-bg:#ecfdf3; --ach-feedback-text:#11643e;
 }
 /* Shared fields own their input focus; the generic fallback must not target
-   the interior of those components. */
-:is(.ach-accounts,.ach-accounts-dialog,.ach-auth-shell) :focus-visible:not(.ach-field > input):not(.ach-field-eye) {
+   the interior of those components or replace the primary focus treatment. */
+:is(.ach-accounts,.ach-accounts-dialog,.ach-auth-shell) :focus-visible:not(.ach-field > input):not(.ach-field-eye):not(.ach-accounts-primary) {
     outline:2px solid var(--ach-accent,currentColor); outline-offset:3px;
+}
+/* A filled button's text may be white even on a white host surface.
+   Use contrasting system colors, not the button foreground, for its ring. */
+.ach-accounts .ach-accounts-primary:focus-visible,
+.ach-accounts .button.ach-accounts-primary:focus-visible {
+    outline:2px solid CanvasText; outline-offset:2px;
+    box-shadow:0 0 0 2px Canvas;
 }
 .ach-accounts-dialog {
     max-inline-size:min(28rem,calc(100vw - 2rem)); max-block-size:calc(100vh - 2rem);

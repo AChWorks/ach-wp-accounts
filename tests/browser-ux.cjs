@@ -1003,6 +1003,38 @@ async function changeWithPassword(root) {
                         const result={outline:style.outlineStyle,width:style.outlineWidth};field.remove();return result;
                     });
                     assert.equal(native.outline,'solid');assert.equal(native.width,'3px');
+                    // An embedded theme can supply white button text without
+                    // an accent token. Verify the visible ring on the actual
+                    // host surface, rather than just checking outline width.
+                    await page.goto(fixture.shortcode);
+                    const embedded=page.locator('.ach-accounts .ach-accounts-primary:visible:enabled').first();
+                    await embedded.waitFor();
+                    await page.keyboard.press('Tab');
+                    await embedded.focus();
+                    await settleActionTransitions(embedded);
+                    const ring=await embedded.evaluate(e=>{
+                        const style=getComputedStyle(e);
+                        let parent=e.parentElement,background='rgb(255, 255, 255)';
+                        while(parent){
+                            const color=getComputedStyle(parent).backgroundColor;
+                            if(/^rgb\(/.test(color)){background=color;break;}
+                            parent=parent.parentElement;
+                        }
+                        const luminance=color=>{
+                            const rgb=color.match(/[\d.]+/g).slice(0,3).map(n=>{
+                                const c=Number(n)/255;
+                                return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
+                            });
+                            return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+                        };
+                        const a=luminance(style.outlineColor),b=luminance(background);
+                        return {focused:e===document.activeElement,keyboard:e.matches(':focus-visible'),
+                            width:parseFloat(style.outlineWidth),style:style.outlineStyle,
+                            color:style.outlineColor,background,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+                    });
+                    assert.ok(ring.focused&&ring.keyboard&&ring.width>=2&&ring.style==='solid'&&ring.contrast>=3,
+                        'Invisible embedded primary focus: '+JSON.stringify(ring));
+                    await screenshot(page,'embedded-primary-keyboard-'+(locale||'en_US'));
                 });
                 await probe(browser,'compact native fields and intrinsic growth '+(locale||'en_US'),async page=>{
                     const url=new URL(fixture.account);url.searchParams.set('ach_accounts_method','password');
