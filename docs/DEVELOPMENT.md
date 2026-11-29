@@ -15,13 +15,13 @@ The WordPress-only minimum is 6.3 (the native password-reset permission API was 
     COMPATIBILITY_ONLY=1 WP_VERSION=6.3 scripts/test-integration.sh
     COMPATIBILITY_ONLY=1 WP_VERSION=6.2.2 scripts/test-integration.sh
 
-For the exact v0.3.0 upgrade regression, with the verified stable tag available locally, run:
+The dedicated `ACH_BASELINE_UPGRADE=1` mode is a historical v0.4.0-to-v0.4.1 regression. To reproduce that exact transition, use a clean disposable checkout of the verified `v0.4.1` tag with `v0.4.0` available locally, then run:
 
     ACH_BASELINE_UPGRADE=1 scripts/test-integration.sh
 
-This checks the pinned stable commit, uses the actual native Plugin_Upgrader with synthetic release metadata and the same deterministic staging ZIP, and verifies native user, password, order, identity, settings and new conservative defaults in a fresh process. No release or deployment occurs.
+This checks the pinned stable commit, uses the actual native Plugin_Upgrader with synthetic release metadata and the same deterministic staging ZIP, and verifies native user, password, order, identity, settings and conservative defaults in a fresh process. No release or deployment occurs. The dedicated entrypoint is not a current-version upgrade test: its exact version assertions intentionally fail against v0.4.2 or later until [Issue #15](https://github.com/AChWorks/ach-wp-accounts/issues/15) is resolved. The default integration suite separately tests native updater integrity and state-preserving installation of a deterministic newer same-schema package.
 
-The PHP 8.1 CI job also runs these checks. The baseline tests native activation, disabled defaults, account/profile/password reset and OTP signup/login. The older-core test verifies native installer rejection and inert runtime when an active-plugin entry survives a manual downgrade; ordinary native account operations remain available. This does not claim that the modern WooCommerce fixture supports WordPress 6.3.
+The PHP 8.1 CI job also runs the two core compatibility checks above, not the dedicated historical upgrade mode. The minimum-core test covers native activation, disabled defaults, account/profile/password reset and OTP signup/login. The older-core test verifies native installer rejection and inert runtime when an active-plugin entry survives a manual downgrade; ordinary native account operations remain available. This does not claim that the modern WooCommerce fixture supports WordPress 6.3.
 
 The optional persistent-cache run uses the same full fixture with a reviewed Redis Object Cache plugin archive, a local redis-server/redis-cli and the PHP redis extension:
 
