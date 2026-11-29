@@ -1312,8 +1312,8 @@ msgstr "شماره موبایل تأیید شده است."
 msgid "Your mobile sign-in remains available. Add an email or password only if you want another way to access your account."
 msgstr "ورود با موبایل همچنان امکان‌پذیر است. فقط اگر روش دیگری برای دسترسی به حساب می‌خواهید، ایمیل یا رمز عبور اضافه کنید."
 
-msgid "Your password was reset. Sign in again."
-msgstr "رمز عبور تغییر کرد. دوباره وارد حساب شوید."
+msgid "Your password was reset."
+msgstr "رمز عبور با موفقیت تغییر کرد."
 
 msgid "Your password was saved."
 msgstr "رمز عبور شما ذخیره شد."

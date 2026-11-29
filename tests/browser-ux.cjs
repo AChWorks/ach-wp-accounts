@@ -754,7 +754,9 @@ async function changeWithPassword(root) {
                     const wpUrl=new URL(base+'/wp-login.php');wpUrl.searchParams.set('ach_accounts_method','password');
                     const style=element=>element.evaluate(e=>{
                         const s=getComputedStyle(e);
-                        return {font:s.fontFamily,color:s.color,decoration:s.textDecorationLine,outline:s.outlineStyle,
+                        const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+                        const c=canvas.getContext('2d');c.fillStyle=s.color;c.fillRect(0,0,1,1);
+                        return {font:s.fontFamily,color:[...c.getImageData(0,0,1,1).data].slice(0,3).join(','),decoration:s.textDecorationLine,outline:s.outlineStyle,
                             outlineWidth:parseFloat(s.outlineWidth),visible:e.matches(':focus-visible')};
                     });
                     command('typography','on');
@@ -775,6 +777,9 @@ async function changeWithPassword(root) {
                             const hover=await style(anchor);
                             assert.equal(hover.decoration,'none');
                             assert.notEqual(normal.color,hover.color,'No hover color change');
+                            const rgb=v=>v.match(/\d+(?:\.\d+)?/g).slice(0,3).map(Number);
+                            const a=rgb(normal.color),b=rgb(hover.color);
+                            assert.ok(a.reduce((sum,x,i)=>sum+Math.abs(x-b[i]),0)>45,'Hover color is imperceptibly close to resting text');
                             await screenshot(page,'actions-'+kind+'-'+language+'-hover');
                             // Real keyboard navigation. A pointer-focused link must
                             // have no outline; keyboard focus retains its own ring.
@@ -787,8 +792,9 @@ async function changeWithPassword(root) {
                             assert.ok(keyboard.outline!=='none'&&keyboard.outlineWidth>=2);
                             assert.equal(keyboard.decoration,'none');
                             await screenshot(page,'actions-'+kind+'-'+language+'-keyboard');
-                            // Inspect actual click focus before navigation begins,
-                            // then allow the original native method change.
+                            // Test a new pointer focus from a different element.
+                            // Native focus-visible may retain an existing keyboard ring.
+                            await field.focus();
                             const box=await anchor.boundingBox();
                             await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
                             await page.mouse.down();

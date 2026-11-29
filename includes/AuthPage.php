@@ -316,7 +316,7 @@ final class AuthPage
         $cap=Capabilities::forContext($context);
         $recovery=in_array($method,['reset-mobile','reset-email'],true);
         $origin=self::recoveryOrigin($context);
-        if ($context==='wp') {
+        if ($context==='wp' && !did_action('wp_enqueue_scripts')) {
             // Classic theme typography usually arrives through its native
             // front-end stylesheet queue, not through theme.json. Collect
             // styles for this owned public document without rendering the

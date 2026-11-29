@@ -133,8 +133,10 @@
 }
 .ach-accounts :is(a.ach-accounts-native,button.ach-accounts-link):hover:not(:disabled),
 .ach-accounts-dialog button.ach-accounts-link:hover:not(:disabled),
-.ach-auth-methods a:hover {
-    color:var(--ach-accent,#135e96); text-decoration:none; box-shadow:none;
+.ach-auth-methods a:hover, .ach-auth-back:hover {
+    color:var(--ach-text-accent,#135e96);
+    color:color-mix(in srgb,currentColor 60%,var(--ach-text-accent,#2776bd));
+    text-decoration:none; box-shadow:none;
 }
 .ach-accounts button.ach-accounts-link:is(:hover,:focus,:active),
 .ach-accounts-dialog button.ach-accounts-link:is(:hover,:focus,:active) {
@@ -143,9 +145,12 @@
 .ach-accounts button.ach-accounts-link:disabled,
 .ach-accounts-dialog button.ach-accounts-link:disabled { opacity:.65; cursor:not-allowed; }
 .ach-accounts a.ach-accounts-primary {
-    display:block; text-decoration:none; font-family:inherit;
+    display:block; text-decoration:none; font:inherit; font-weight:600;
+    background-color:var(--ach-accent,#135e96); color:var(--ach-on-accent,#fff);
 }
-.ach-accounts a.ach-accounts-primary:is(:hover,:focus,:active) { text-decoration:none; }
+.ach-accounts a.ach-accounts-primary:is(:hover,:focus,:active) {
+    color:var(--ach-on-accent,#fff); text-decoration:none;
+}
 .ach-accounts .ach-accounts-secondary {
     appearance:none; display:inline-flex; align-items:center; justify-content:center;
     max-inline-size:100%; min-block-size:2.75rem; padding:.5rem .85rem;
@@ -155,7 +160,8 @@
     white-space:normal; cursor:pointer; overflow-wrap:anywhere;
 }
 .ach-accounts .ach-accounts-secondary:hover:not(:disabled) {
-    color:var(--ach-accent,#135e96);
+    color:var(--ach-text-accent,#135e96);
+    color:color-mix(in srgb,currentColor 60%,var(--ach-text-accent,#2776bd));
     background:color-mix(in srgb,currentColor 5%,transparent); border-color:currentColor;
 }
 .ach-accounts .ach-accounts-secondary:disabled { opacity:.65; cursor:not-allowed; }
@@ -173,7 +179,11 @@
 }
 .ach-accounts :is(a.ach-accounts-native,button.ach-accounts-link):active:not(:disabled),
 .ach-accounts-dialog button.ach-accounts-link:active:not(:disabled),
-.ach-auth-methods a:active { color:var(--ach-accent,#135e96); filter:brightness(.82); text-decoration:none; }
+.ach-auth-methods a:active, .ach-auth-back:active {
+    color:var(--ach-text-accent,#135e96);
+    color:color-mix(in srgb,currentColor 50%,var(--ach-text-accent,#2776bd));
+    text-decoration:none;
+}
 /* Feedback is independent of the active theme's button/accent palette.
    Text conveys the result; color is an additional cue, never its only meaning. */
 .ach-accounts [data-ach-status]:empty,

@@ -217,7 +217,7 @@ final class Frontend
             'reset_code' => __('Verify recovery code', 'ach-wp-accounts'),
             'new_password' => __('Set a new password', 'ach-wp-accounts'),
             'reset_uncertain' => __('The password change result is uncertain. Try signing in with the new password or restart recovery.', 'ach-wp-accounts'),
-            'reset_done' => __('Your password was reset. Sign in again.', 'ach-wp-accounts'),
+            'reset_done' => __('Your password was reset.', 'ach-wp-accounts'),
             'profile_required' => __('Complete your account details', 'ach-wp-accounts'),
             'profile_saved' => __('Mobile number verified.', 'ach-wp-accounts'),
             'success_title' => __('Verification successful', 'ach-wp-accounts'),
