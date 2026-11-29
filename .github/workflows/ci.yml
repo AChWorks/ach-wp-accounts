@@ -39,6 +39,7 @@ jobs:
           node --check tests/browser-checkout.cjs
           node --check tests/browser-ux.cjs
           node --check tests/browser-field-geometry.cjs
+          node --check tests/browser-interaction.cjs
           node --check tests/browser-field-states.cjs
           node --check tests/browser-express.js
           node --check tests/browser-token.js

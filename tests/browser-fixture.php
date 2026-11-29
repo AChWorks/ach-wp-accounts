@@ -98,6 +98,14 @@ if ($mode==='default-checkout-policy') {
     update_option(\ACh\WPAccounts\Settings::OPTION,$settings,false);
     exit;
 }
+if ($mode==='layout-cooldown') {
+    $state=$argv[2]??'';
+    if (!in_array($state,['long','normal'],true)) throw new RuntimeException('Invalid layout fixture state');
+    $settings=\ACh\WPAccounts\Settings::current();
+    $settings['verification']['cooldown']=$state==='long'?8:1;
+    update_option(\ACh\WPAccounts\Settings::OPTION,$settings,false);
+    exit;
+}
 if ($mode==='persian') {
     update_option('WPLANG','fa_IR');
     exit;

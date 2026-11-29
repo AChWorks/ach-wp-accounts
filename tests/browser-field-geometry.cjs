@@ -8,6 +8,21 @@ async function fieldGeometry(page,label,{required=false,compact=false}={}){
             return {x:r.x,y:r.y,w:r.width,h:r.height,bottom:r.bottom,right:r.right};
         };
         const px=(style,key)=>parseFloat(style[key])||0;
+        // Resolve computed colors, including color-mix and alpha, to sRGB.
+        // Composite the real ancestor backgrounds rather than assuming white.
+        const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+        const ctx=canvas.getContext('2d',{willReadFrequently:true});
+        const rgba=color=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data];};
+        const over=(top,bottom)=>top.slice(0,3).map((v,i)=>v*top[3]/255+bottom[i]*(1-top[3]/255));
+        const surface=node=>{
+            const stack=[];for(let e=node;e;e=e.parentElement)stack.unshift(rgba(getComputedStyle(e).backgroundColor));
+            return stack.reduce((bg,color)=>over(color,bg),[255,255,255]);
+        };
+        const lum=rgb=>rgb.slice(0,3).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+            .reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
+        const contrast=(color,bg)=>{
+            const a=lum(over(rgba(color),bg)),b=lum(bg);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+        };
         return nodes.map(node=>{
             const legend=node.querySelector('legend'),label=node.querySelector('label'),input=node.querySelector('input'),eye=node.querySelector('.ach-field-eye');
             const ls=getComputedStyle(label),is=getComputedStyle(input),ws=getComputedStyle(node);
@@ -24,7 +39,12 @@ async function fieldGeometry(page,label,{required=false,compact=false}={}){
                 align:is.textAlign,inputDirection:input.getAttribute('dir'),associated:label.control===input&&input.labels.length===1,
                 floated,expectedFloat:input.value!==''||node.contains(document.activeElement),focused:node.contains(document.activeElement),
                 labelText:label.textContent.trim(),placeholder:input.getAttribute('placeholder'),disabled:input.disabled,
-                border:px(ws,'borderTopWidth'),style:ws.borderTopStyle,innerBorder:px(is,'borderTopWidth')+px(is,'borderBottomWidth')+px(is,'borderLeftWidth')+px(is,'borderRightWidth'),
+                border:px(ws,'borderTopWidth'),style:ws.borderTopStyle,
+                focusContrast:contrast(ws.borderTopColor,surface(node)),
+                eyeFocus:eyeVisible&&eye===document.activeElement&&eye.matches(':focus-visible')?{
+                    style:getComputedStyle(eye).outlineStyle,width:px(getComputedStyle(eye),'outlineWidth'),
+                    contrast:contrast(getComputedStyle(eye).outlineColor,surface(eye))
+                }:null,innerBorder:px(is,'borderTopWidth')+px(is,'borderBottomWidth')+px(is,'borderLeftWidth')+px(is,'borderRightWidth'),
                 shadow:is.boxShadow,innerOutline:is.outlineStyle,innerOutlineWidth:px(is,'outlineWidth'),inputFocused:input===document.activeElement,rootFont:px(getComputedStyle(document.documentElement),'fontSize')};
         });
     });
@@ -38,7 +58,9 @@ async function fieldGeometry(page,label,{required=false,compact=false}={}){
         assert.equal(f.floated,f.expectedFloat,name+': incorrect floating state');
         assert.equal(f.labelDirection,f.direction,name+': label does not follow surrounding direction');
         assert.equal(f.style,'solid',name+': missing outline');
-        if(f.focused)assert.ok(f.border>=2,name+': missing focus treatment');
+        if(f.focused)assert.ok(f.border>=2&&f.focusContrast>=3,name+': missing/low-contrast field focus '+f.focusContrast);
+        if(f.eyeFocus)assert.ok(f.eyeFocus.style==='solid'&&f.eyeFocus.width>=2&&f.eyeFocus.contrast>=3,
+            name+': invisible independent reveal focus '+JSON.stringify(f.eyeFocus));
         if(['mobile','email'].includes(f.role)){
             assert.equal(f.inputDirection,'ltr',name+': incorrect input direction');
             assert.equal(f.align,'left',name+': incorrect value alignment');

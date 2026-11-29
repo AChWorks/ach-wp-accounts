@@ -262,7 +262,7 @@ final class Frontend
                 <span class="ach-success-mark" aria-hidden="true">✓</span>
                 <strong data-ach-success-title><?php echo esc_html($strings['success_title']); ?></strong>
                 <p data-ach-success-message></p>
-                <a data-ach-success-continue class="button wp-element-button ach-accounts-primary" hidden href="<?php echo esc_url(self::localUrl($return,self::defaultRedirect())); ?>"><?php echo esc_html($strings['success_continue']); ?></a>
+                <div class="wp-block-button ach-primary-wrap"><a data-ach-success-continue class="wp-block-button__link wp-element-button ach-accounts-primary" hidden href="<?php echo esc_url(self::localUrl($return,self::defaultRedirect())); ?>"><?php echo esc_html($strings['success_continue']); ?></a></div>
                 <?php if ($surface==='profile'): ?><button type="button" class="ach-accounts-secondary" data-ach-success-profile><?php echo esc_html($strings['success_profile']); ?></button><?php endif; ?>
             </div>
             <?php if (!$enabled): ?>
@@ -296,7 +296,7 @@ final class Frontend
                     <bdi dir="ltr" data-ach-masked hidden></bdi>
                     <button type="button" class="ach-accounts-link" data-ach-resend hidden><?php echo esc_html($strings['resend']); ?></button>
                 </div>
-                <button type="<?php echo $checkoutKind !== '' ? 'button' : 'submit'; ?>" class="button wp-element-button ach-accounts-primary" data-ach-submit<?php if ($initial): ?> disabled<?php endif; ?>><?php echo esc_html($strings['send']); ?></button>
+                <div class="wp-block-button ach-primary-wrap"><button type="<?php echo $checkoutKind !== '' ? 'button' : 'submit'; ?>" class="wp-block-button__link wp-element-button ach-accounts-primary" data-ach-submit<?php if ($initial): ?> disabled<?php endif; ?>><?php echo esc_html($strings['send']); ?></button></div>
             <?php if ($checkoutKind !== ''): ?></div><?php else: ?></form><?php endif; ?>
             <div class="ach-accounts-actions">
                 <button type="button" class="ach-accounts-secondary" data-ach-edit hidden><?php echo esc_html($strings['edit']); ?></button>
@@ -326,13 +326,13 @@ final class Frontend
                     <p><?php esc_html_e('Your mobile sign-in remains available. Add an email or password only if you want another way to access your account.', 'ach-wp-accounts'); ?></p>
                     <form method="post" data-ach-recovery-email hidden>
                         <?php echo FormField::render($id.'-email',__('Recovery email','ach-wp-accounts'),['type'=>'email','autocomplete'=>'email','data-ach-email'=>true,'required'=>true],'email'); ?>
-                        <button type="submit" class="button wp-element-button ach-accounts-primary"><?php esc_html_e('Send confirmation link', 'ach-wp-accounts'); ?></button>
+                        <div class="wp-block-button ach-primary-wrap"><button type="submit" class="wp-block-button__link wp-element-button ach-accounts-primary"><?php esc_html_e('Send confirmation link', 'ach-wp-accounts'); ?></button></div>
                     </form>
                     <form method="post" data-ach-recovery-password hidden>
                         <p><?php esc_html_e('Username for native sign-in:', 'ach-wp-accounts'); ?> <bdi data-ach-username dir="ltr"></bdi></p>
                         <?php echo FormField::render($id.'-new-password',__('New password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-new-password'=>true,'required'=>true],'password',true); ?>
                         <?php echo FormField::render($id.'-confirm-password',__('Confirm new password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-confirm-password'=>true,'required'=>true],'password',true); ?>
-                        <button type="submit" class="button wp-element-button ach-accounts-primary"><?php esc_html_e('Save password', 'ach-wp-accounts'); ?></button>
+                        <div class="wp-block-button ach-primary-wrap"><button type="submit" class="wp-block-button__link wp-element-button ach-accounts-primary"><?php esc_html_e('Save password', 'ach-wp-accounts'); ?></button></div>
                     </form>
                     <p data-ach-recovery-status role="status" aria-live="polite"></p>
                 </details>

@@ -105,13 +105,25 @@ final class Appearance
             $declarations[]='--ach-font:ACHAccountLocal,system-ui,sans-serif';
         }
         $themeFont=$fontCss==='' ? self::themeFont() : '';
+        // Explicit owner palette wins native theme interaction selectors too.
+        // Only these selected component properties are important, never a
+        // global reset. Keep foreground/background contrast in every state.
+        $primary='.ach-accounts .ach-accounts-primary';
+        $primaryCss=$accent!=='' ?
+            $primary.'{background-color:var(--ach-accent)!important;background-image:none!important;color:var(--ach-on-accent)!important;'.
+                'border:1px solid color-mix(in srgb,var(--ach-on-accent) 60%,var(--ach-accent))!important;filter:none!important;opacity:1!important;}'.
+            $primary.':hover:not(:disabled){border-color:currentColor!important;}'.
+            $primary.':active:not(:disabled):not(:focus-visible){box-shadow:inset 0 0 0 2px currentColor;}'.
+            $primary.':disabled{border-style:dashed!important;}' : '';
+        if ($style['radius']!==null) {
+            $primaryCss.=$primary.'{border-radius:var(--ach-radius)!important;}';
+        }
         if ($declarations || $standalone || $fontCss || $themeFont!=='') {
             wp_add_inline_style('ach-wp-accounts',$fontCss.
                 ($declarations ? '.ach-auth-body,.ach-accounts{'.implode(';',$declarations).'}' : '').
                 ($textAccent!=='' ? '.ach-accounts-dialog,[data-ach-embedded]{--ach-text-accent:'.$textAccent.';}' : '').
                 ($standalone ? '.ach-auth-body{'.implode(';',$standalone).'}' : '').
-                ($accent!=='' ? '.ach-accounts .ach-accounts-primary,.ach-accounts .button.ach-accounts-primary{background-color:var(--ach-accent);color:var(--ach-on-accent);}' : (!empty($theme) ? '.ach-auth-body .ach-accounts .ach-accounts-primary{background-color:var(--ach-accent);color:var(--ach-on-accent);}' : '')).
-                ($style['radius']!==null ? '.ach-accounts .ach-accounts-primary,.ach-accounts .button.ach-accounts-primary{border-radius:var(--ach-radius);}' : '').
+                $primaryCss.
                 ($fontCss!=='' ? '.ach-auth-body,.ach-accounts{font-family:var(--ach-font);}' : ($themeFont!=='' ? 'html.ach-auth-document{font-family:'.$themeFont.';}' : '')));
         }
     }

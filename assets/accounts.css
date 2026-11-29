@@ -28,12 +28,14 @@
     --ach-notch-half:calc(1em * var(--ach-label-scale) * var(--ach-label-line) / 2);
     display:grid; grid-auto-rows:minmax(44px,auto); grid-template-columns:minmax(0,1fr) auto;
     align-items:center; gap:0; min-inline-size:0;
-    margin:0; padding:.2em .7em; inline-size:100%; font:inherit;
+    margin:0; padding:.2em .7em; inline-size:100%; font:inherit; color:inherit;
     border:1px solid color-mix(in srgb,currentColor 35%,transparent);
     border-radius:var(--ach-radius,.5rem);
 }
 .ach-accounts .ach-field-slot > .ach-field:focus-within {
-    border-color:var(--ach-accent,currentColor);
+    /* The readable surface foreground, not an arbitrary button accent,
+       supplies the single notched focus border on light and dark surfaces. */
+    border-color:currentColor;
     border-width:2px; padding:max(0px,calc(.2em - 1px)) max(0px,calc(.7em - 1px));
 }
 .ach-accounts .ach-field-slot > .ach-field > legend {
@@ -93,18 +95,23 @@
 .ach-accounts .ach-field-eye:hover,.ach-accounts .ach-field-eye:focus {
     border:0; background:transparent; box-shadow:none; color:inherit;
 }
+.ach-accounts .ach-field-eye:focus:not(:focus-visible) { outline:none; }
 .ach-accounts .ach-field-eye:focus-visible {
-    outline:2px solid var(--ach-accent,currentColor); outline-offset:-2px;
+    outline:2px solid currentColor; outline-offset:-2px;
     border-radius:var(--ach-radius,.4rem);
 }
 .ach-accounts .ach-field-slot > .ach-field:has(> input:disabled) label { cursor:default; }
 .ach-accounts .ach-field-eye:disabled { opacity:.55; cursor:not-allowed; }
 .ach-field-eye[aria-pressed="false"] .ach-eye-hide,
 .ach-field-eye[aria-pressed="true"] .ach-eye-show { display:none; }
-/* Native button classes supply host palette; component geometry stays owned
-   even against theme WooCommerce selectors such as .woocommerce-js a.button. */
+/* Use the same native WordPress button style context for both semantic
+   controls. The style adapter is boxless: it adds no layout or hidden gaps.
+   Avoid the legacy WooCommerce .button selector, whose tag-dependent rules
+   can give the same owned component different palettes on the same page. */
+.ach-accounts .wp-block-button.ach-primary-wrap { display:contents; font:inherit; color:inherit; }
+/* Host palette and radius may win; the component owns intrinsic geometry. */
 .ach-accounts .ach-accounts-primary,
-.ach-accounts .button.ach-accounts-primary {
+.ach-accounts .wp-block-button.ach-primary-wrap > .wp-element-button.ach-accounts-primary {
     display:flex; align-items:center; justify-content:center; gap:.5em;
     inline-size:100%; max-inline-size:100%; min-inline-size:0; min-block-size:44px;
     block-size:auto; margin:0; padding:.65em 1em;
@@ -129,7 +136,10 @@
     display:flex; flex-wrap:wrap; align-items:center; gap:.25rem .75rem;
 }
 .ach-accounts .ach-accounts-utility:has(> :not([hidden])) { margin-block:.25rem .5rem; }
-.ach-accounts .ach-accounts-utility > [data-ach-resend] { margin-inline-start:auto; }
+.ach-accounts .ach-accounts-utility > [data-ach-resend] {
+    margin-inline-start:auto; max-inline-size:100%; white-space:normal;
+    overflow-wrap:anywhere; text-align:end;
+}
 .ach-accounts .ach-accounts-utility > [data-ach-masked] { font-variant-numeric:tabular-nums; min-inline-size:0; }
 /* One owned text-action contract, regardless of native anchor/button
    semantics. Theme typography is inherited; keyboard focus stays visible. */
@@ -163,11 +173,11 @@
 .ach-accounts .ach-accounts-primary:is(:hover,:focus,:active) { text-decoration:none; }
 .ach-accounts .ach-accounts-secondary {
     appearance:none; display:inline-flex; align-items:center; justify-content:center;
-    max-inline-size:100%; min-block-size:2.75rem; padding:.5rem .85rem;
+    max-inline-size:100%; min-block-size:44px; padding:.5rem .85rem;
     border:1px solid color-mix(in srgb,currentColor 35%,transparent);
     border-radius:var(--ach-radius,.5rem); background:transparent; box-shadow:none;
     color:inherit; font:inherit; font-weight:500; line-height:1.5; text-align:center; text-decoration:none;
-    white-space:normal; cursor:pointer; overflow-wrap:anywhere;
+    white-space:normal; text-transform:none; cursor:pointer; overflow-wrap:anywhere;
 }
 .ach-accounts .ach-accounts-secondary:hover:not(:disabled) {
     color:var(--ach-text-accent,#135e96);
@@ -185,7 +195,7 @@
 .ach-accounts-dialog button.ach-accounts-link:focus-visible,
 .ach-auth-methods a:focus-visible,
 .ach-auth-brand a:focus-visible {
-    outline:2px solid var(--ach-accent,currentColor); outline-offset:3px; text-decoration:none;
+    outline:2px solid currentColor; outline-offset:3px; text-decoration:none;
 }
 :is(.ach-accounts,.ach-auth-progress) :is(a.ach-accounts-native,button.ach-accounts-link):active:not(:disabled),
 .ach-accounts-dialog button.ach-accounts-link:active:not(:disabled),
@@ -221,12 +231,12 @@
 /* Shared fields own their input focus; the generic fallback must not target
    the interior of those components or replace the primary focus treatment. */
 :is(.ach-accounts,.ach-accounts-dialog,.ach-auth-shell) :focus-visible:not(.ach-field > input):not(.ach-field-eye):not(.ach-accounts-primary) {
-    outline:2px solid var(--ach-accent,currentColor); outline-offset:3px;
+    outline:2px solid currentColor; outline-offset:3px;
 }
 /* A filled button's text may be white even on a white host surface.
    Use contrasting system colors, not the button foreground, for its ring. */
 .ach-accounts .ach-accounts-primary:focus-visible,
-.ach-accounts .button.ach-accounts-primary:focus-visible {
+.ach-accounts .wp-block-button.ach-primary-wrap > .ach-accounts-primary:focus-visible {
     outline:2px solid CanvasText; outline-offset:2px;
     box-shadow:0 0 0 2px Canvas;
 }
@@ -274,7 +284,6 @@
 .ach-accounts [data-ach-identity-icon][data-verified="0"] { color:#995900; }
 .ach-accounts [data-ach-success] { display:grid; justify-items:center; text-align:center; gap:.65rem; padding:1.25rem .5rem; }
 .ach-accounts [data-ach-success] :is(.ach-accounts-primary,.ach-accounts-secondary) { margin-block-start:.65rem; }
-.ach-accounts [data-ach-success] > .ach-accounts-primary { inline-size:100%; }
 .ach-accounts [data-ach-success]:focus { outline:none; }
 .ach-success-mark {
     display:grid; place-items:center; inline-size:3.25rem; block-size:3.25rem;

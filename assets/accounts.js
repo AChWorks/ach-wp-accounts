@@ -1317,9 +1317,10 @@
         const mark=document.createElement('span');mark.className='ach-success-mark';
         mark.setAttribute('aria-hidden','true');mark.textContent='✓';
         const title=document.createElement('strong');title.textContent=strings.signed_in;
-        const link=document.createElement('a');link.className='button wp-element-button ach-accounts-primary';
+        const action=document.createElement('div');action.className='wp-block-button ach-primary-wrap';
+        const link=document.createElement('a');link.className='wp-block-button__link wp-element-button ach-accounts-primary';
         link.href=destination.href;link.textContent=strings.success_continue;
-        status.append(mark,title,link);panel.append(status);
+        action.append(link);status.append(mark,title,action);panel.append(status);
         const brand=shell.querySelector('.ach-auth-brand');
         if(brand)shell.replaceChildren(brand,panel);else shell.replaceChildren(panel);
         status.focus({preventScroll:true});
