@@ -205,6 +205,9 @@ msgstr "حذف تنظیمات این ارائه‌دهنده را تأیید م�
 msgid "Confirm the requested action first."
 msgstr "ابتدا عملیات درخواستی را تأیید کنید."
 
+msgid "Confirm your current password to authorize linking the mobile number, then verify the number."
+msgstr "برای مجوز اتصال شماره موبایل، رمز عبور فعلی را وارد کنید و سپس شماره را تأیید کنید."
+
 msgid "Confirm your existing account credentials and verify a mobile number to keep your account."
 msgstr "اطلاعات ورود به حساب فعلی خود را تأیید کنید و شماره موبایل را احراز کنید تا همان حساب حفظ شود."
 
@@ -1290,6 +1293,9 @@ msgstr "تغییرات ذخیره‌نشده دارید."
 
 msgid "Your account or mobile number changed. Please start again."
 msgstr "حساب یا شماره موبایل شما تغییر کرده است. دوباره شروع کنید."
+
+msgid "Your account session could not be confirmed. Sign in again before continuing to payment."
+msgstr "نشست حساب شما تأیید نشد. پیش از ادامه پرداخت، دوباره وارد حساب شوید."
 
 msgid "Your checkout has changed. Review your order and select Pay again."
 msgstr "شماره موبایل تأیید شد. مبلغ یا اطلاعات پرداخت تغییر کرده است؛ سفارش را بررسی کنید و دوباره پرداخت را انتخاب کنید."

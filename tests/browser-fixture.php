@@ -32,6 +32,19 @@ if ($mode==='experience-policy') {
     update_option(\ACh\WPAccounts\Settings::OPTION,$settings,false);
     exit;
 }
+if ($mode==='native-checkout-customer') {
+    $kind=$argv[2]??'';$state=$argv[3]??'';
+    $phones=['classic'=>['unbound'=>'09125557901','imported'=>'09125557902'],
+        'blocks'=>['unbound'=>'09125557903','imported'=>'09125557904']];
+    if (!isset($phones[$kind][$state])) throw new RuntimeException('Invalid isolated customer fixture');
+    $login='fixture_native_'.$kind.'_'.$state;
+    $email=$login.'@example.invalid';$mobile=$phones[$kind][$state];
+    $id=wp_insert_user(['user_login'=>$login,'user_email'=>$email,
+        'user_pass'=>'fixture-only-legacy-password-123','role'=>'customer']);
+    if (!is_int($id)||$id<=0) throw new RuntimeException('Synthetic customer fixture failed');
+    if ($state==='imported') \ACh\WPAccounts\Identity::importReviewedMapping($id,$mobile,hash('sha256',$login));
+    echo wp_json_encode(compact('id','login','email','mobile'));exit;
+}
 if ($mode==='reset-fixture') {
     $login='fixture_browser_reset';
     $password='fixture-reset-old-password-123';

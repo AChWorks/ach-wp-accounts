@@ -188,6 +188,8 @@ final class Frontend
             'expired' => __('The code has expired. Request a new one.', 'ach-wp-accounts'),
             'success' => __('Verified. Continuing…', 'ach-wp-accounts'),
             'password' => __('Current password', 'ach-wp-accounts'),
+            'native_session_required' => __('Your account session could not be confirmed. Sign in again before continuing to payment.', 'ach-wp-accounts'),
+            'link_password_description' => __('Confirm your current password to authorize linking the mobile number, then verify the number.', 'ach-wp-accounts'),
             'password_change' => __('Use your current password to change the number', 'ach-wp-accounts'),
             'change_mobile' => __('Change mobile number', 'ach-wp-accounts'),
             'edit' => __('Edit number', 'ach-wp-accounts'),

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright');
+const {fieldGeometry}=require('./browser-field-geometry.cjs');
 const base = process.env.ACH_BROWSER_URL;
 const dir = process.env.ACH_TEST_DIR;
 assert.match(base, /^https:\/\/127\.0\.0\.1:\d+$/);
@@ -14,6 +15,7 @@ const phone = n => fixture.phones[n-1];
 const q = (root,name) => root.locator('[data-ach-'+name+']');
 const failures = [];
 async function screenshot(page,name) {
+    if(!name.startsWith('failure-'))await fieldGeometry(page,name);
     if (!process.env.ACH_UI_EVIDENCE_DIR) return;
     fs.mkdirSync(process.env.ACH_UI_EVIDENCE_DIR,{recursive:true});
     await page.screenshot({path:path.join(process.env.ACH_UI_EVIDENCE_DIR,name+'.jpg'),type:'jpeg',quality:65});
@@ -728,6 +730,43 @@ async function changeWithPassword(root) {
                         {status:unavailable?4:3,start:1,issue:1,complete:1});
                 });
             }
+        }
+
+        // Controlled font scale on the real native guest document. A wide
+        // layout separates ordinary density from translated label wrapping.
+        for(const locale of process.env.ACH_TEST_PERSIAN==='1'?['','fa_IR']:['']){
+            command('locale',locale);
+            try{
+                await probe(browser,'compact native fields and intrinsic growth '+(locale||'en_US'),async page=>{
+                    const url=new URL(fixture.account);url.searchParams.set('ach_accounts_method','password');
+                    await page.setViewportSize({width:1100,height:900});
+                    await page.goto(url.href);
+                    const form=page.locator('form[data-ach-native-method=password]');
+                    await form.locator('.ach-field-eye').waitFor({state:'visible'});
+                    for(const size of [16,18]){
+                        await page.evaluate(size=>{
+                            document.documentElement.style.fontSize=size+'px';
+                            document.querySelector('.ach-auth-shell').style.fontSize=size+'px';
+                        },size);
+                        const fields=await fieldGeometry(page,'native password '+size,{required:true,compact:true});
+                        assert.equal(fields.length,2);
+                        assert.ok(Math.abs(fields[0].outer.h-fields[1].outer.h)<=1,'Normal password and identifier heights differ');
+                        console.log('Field geometry '+(locale||'en_US')+' '+size+'px: '+fields.map(f=>f.role+'='+f.outer.h.toFixed(2)).join(', '));
+                        await screenshot(page,'compact-'+(locale||'en_US')+'-'+size);
+                    }
+                    await form.locator('.ach-field label').first().click();
+                    assert.equal(await form.locator('[name=username]').evaluate(e=>e===document.activeElement),true);
+                    assert.equal(await form.locator('.ach-field').first().evaluate(e=>getComputedStyle(e).outlineStyle),'solid');
+                    await page.setViewportSize({width:320,height:844});
+                    await page.evaluate(()=>{
+                        document.documentElement.style.fontSize='28px';
+                        document.querySelector('.ach-auth-shell').style.fontSize='28px';
+                    });
+                    await fieldGeometry(page,'enlarged native fields',{required:true});
+                    await fits(page);
+                    await screenshot(page,'compact-'+(locale||'en_US')+'-large-text');
+                });
+            }finally{command('locale','');}
         }
 
         await probe(browser,'native mobile password alias and accessible in-field visibility',async page=>{

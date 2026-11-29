@@ -431,6 +431,10 @@
                         phone?.focus();
                         return;
                     }
+                    if (model.authenticated && !model.native_session) {
+                        finishPayment(false,strings.native_session_required);
+                        return;
+                    }
                     if (model.qualified) {
                         await confirmPayment(needsReconcile);
                         return;
@@ -711,7 +715,9 @@
                     model.registration_allowed ? strings.register : strings.login);
             }
             desc.textContent = next === 'recover' ? strings.recover_description : next==='password_reset'?strings.reset_phone:next === 'login' ? strings.phone
-                : next === 'step_up' ? strings.step : model.has_mobile ? strings.change : strings.link;
+                : next === 'step_up' ? strings.step
+                : next === 'link' && !model.has_mobile && !model.can_link ? strings.link_password_description
+                : model.has_mobile ? strings.change : strings.link;
             current.hidden = next !== 'step_up';
             current.querySelector('bdi').textContent = model.masked_mobile || '';
             get('identity-icon').textContent='';

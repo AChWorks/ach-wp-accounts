@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright');
+const {fieldGeometry}=require('./browser-field-geometry.cjs');
 const base = process.env.ACH_BROWSER_URL;
 const dir = process.env.ACH_TEST_DIR;
 assert.match(base, /^https:\/\/127\.0\.0\.1:\d+$/);
@@ -16,6 +17,7 @@ const codeField = '[data-ach-code]';
 const otpRoot = '[data-ach-accounts][data-surface="checkout"]';
 const addresses = {first_name:'Fixture',last_name:'Customer',address_1:'123 Main Street',city:'Los Angeles',postcode:'90001'};
 async function capture(page,name,locator=null) {
+    await fieldGeometry(page,name);
     if (!process.env.ACH_UI_EVIDENCE_DIR) return;
     fs.mkdirSync(process.env.ACH_UI_EVIDENCE_DIR,{recursive:true});
     const options={path:path.join(process.env.ACH_UI_EVIDENCE_DIR,name+'.jpg'),type:'jpeg',quality:75,animations:'disabled'};
@@ -312,6 +314,76 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
         await credentialContext.close();
         command('email-policy','on');
         console.log('PASS: actual WC generic credential errors, independent email identifier, native restriction and exact username success');
+
+        // Qualify the reported password prompt using real native customer
+        // sessions and the existing synthetic provider on both checkout types.
+        for(const kind of ['classic','blocks']){
+            for(const state of ['unbound','imported']){
+                command(kind);
+                command('default-checkout-policy');
+                const customer=JSON.parse(command('native-checkout-customer',kind,state));
+                const customerContext=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1100,height:900}});
+                try{
+                    const shopper=await customerContext.newPage();
+                    await attempt(shopper,customer.login,'fixture-only-legacy-password-123');
+                    await shopper.locator('.woocommerce-MyAccount-navigation').waitFor({state:'visible'});
+                    await addCart(shopper,fixture[kind]);
+                    const classic=kind==='classic';
+                    const pay=classic?'#place_order':'.wc-block-components-checkout-place-order-button';
+                    await shopper.locator(pay).waitFor({state:'visible',timeout:30000});
+                    const prefix=classic?'#billing_':'#billing-';
+                    if(!classic&&!await shopper.locator(prefix+'country').isVisible()){
+                        await shopper.locator('[aria-label="Edit billing address"]').click();
+                    }
+                    await shopper.locator(prefix+'country').selectOption('US');
+                    await shopper.locator(prefix+'state').selectOption('CA');
+                    await setFields(shopper,{...Object.fromEntries(Object.entries(addresses).map(([key,value])=>[prefix+key,value])),
+                        [prefix+'phone']:customer.mobile});
+                    const email=shopper.locator(classic?'#billing_email':'#email');
+                    if(await email.isVisible())await email.fill(customer.email);
+                    if(classic){
+                        await shopper.locator('#payment_method_bacs').check();
+                        await shopper.waitForFunction(()=>!document.querySelector('form.checkout .blockUI'),{},{timeout:20000});
+                    }
+                    // Local style isolation measurement; no native field or
+                    // server state is altered by disabling the sheet briefly.
+                    const unchanged=await shopper.evaluate(()=>{
+                        const nodes=[...document.querySelectorAll('#billing_phone,#billing-phone,#place_order,.wc-block-components-checkout-place-order-button,#payment,.woocommerce-checkout-review-order-table')];
+                        const sheet=document.querySelector('#ach-wp-accounts-css')?.sheet;
+                        if(!sheet||!nodes.length)return false;
+                        const read=()=>JSON.stringify(nodes.map(n=>{
+                            const s=getComputedStyle(n);
+                            return [s.border,s.borderRadius,s.boxShadow,s.padding,s.fontFamily,s.fontSize,s.backgroundColor];
+                        }));
+                        const before=read(),old=sheet.disabled;
+                        try{sheet.disabled=true;return before===read();}finally{sheet.disabled=old;}
+                    });
+                    assert.equal(unchanged,true,'Plugin stylesheet changes native checkout control/summary styling');
+                    const prior=shopper.url();
+                    const statusResponse=shopper.waitForResponse(r=>r.url().includes('admin-ajax.php')&&
+                        new URLSearchParams(r.request().postData()||'').get('operation')==='status');
+                    await shopper.locator(pay).click();
+                    const payload=await (await statusResponse).json();
+                    assert.equal(payload.success,true);
+                    const data=payload.data;
+                    assert.equal(data.authenticated,true);
+                    assert.equal(data.native_session,true);
+                    assert.equal(data.user_id,customer.id);
+                    assert.equal(data.has_mobile,state==='imported');
+                    assert.equal(data.mobile_verified,false);
+                    assert.equal(data.phone_matches,true);
+                    if(state==='unbound')assert.equal(data.can_link,true,'Eligible ordinary native session incorrectly requires password');
+                    await shopper.locator(codeField).waitFor({state:'visible'});
+                    assert.equal(await shopper.locator(otpRoot+' [data-ach-password]').isVisible(),false,'Unnecessary password prompt');
+                    assert.equal(await shopper.locator(otpRoot+' [data-ach-mobile]').isVisible(),false,'Native phone duplicated');
+                    await capture(shopper,kind+'-native-'+state,shopper.locator(otpRoot));
+                    await otp(shopper,customer.mobile);
+                    const order=await paid(shopper,customer.mobile,customer.email,prior,pay);
+                    assert.equal(order.customer,customer.id,'Mobile proof switched native customer');
+                    console.log('PASS: '+kind+' native '+state+' customer verifies by OTP without repeated password; native styling and account preserved');
+                }finally{await customerContext.close();}
+            }
+        }
 
         // Dedicated complete reset: existing native session, wrong OTP,
         // correct OTP, password confirmation, reset without login and revocation.
