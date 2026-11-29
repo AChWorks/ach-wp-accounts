@@ -25,6 +25,14 @@ async function screenshot(page,name) {
 async function fits(page) {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Horizontal page overflow');
 }
+// Native themes may animate color, outline width and other interaction
+// properties. Sample the settled state, without relaxing any assertions.
+async function settleActionTransitions(element) {
+    await element.evaluate(async e=>{
+        getComputedStyle(e).outlineWidth;
+        await Promise.all(e.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished.catch(()=>{})));
+    });
+}
 // Observe the actual success panel in the old document. A held navigation
 // makes Playwright locators wait for the very navigation under test. Store
 // only nonsecret DOM facts in this disposable same-origin browser session;
@@ -778,17 +786,13 @@ async function changeWithPassword(root) {
                             // A pointer can remain over the same link coordinates
                             // after navigation to the next document. Explicitly
                             // establish the resting state before sampling it.
-                            const settleColor=()=>anchor.evaluate(async e=>{
-                                getComputedStyle(e).color;
-                                await Promise.all(e.getAnimations().filter(a=>a instanceof CSSTransition&&a.transitionProperty==='color').map(a=>a.finished.catch(()=>{})));
-                            });
                             await page.mouse.move(0,0);
-                            await settleColor();
+                            await settleActionTransitions(anchor);
                             assert.equal(await anchor.evaluate(e=>e.matches(':hover')),false);
                             const normal=await style(anchor);
                             assert.equal(normal.decoration,'none');
                             await anchor.hover();
-                            await settleColor();
+                            await settleActionTransitions(anchor);
                             assert.equal(await anchor.evaluate(e=>e.matches(':hover')),true);
                             const hover=await style(anchor);
                             assert.equal(hover.decoration,'none');
@@ -803,6 +807,7 @@ async function changeWithPassword(root) {
                             await page.keyboard.press('Tab');
                             for(let i=0;i<18&&!await anchor.evaluate(e=>e===document.activeElement);i++)await page.keyboard.press('Tab');
                             assert.equal(await anchor.evaluate(e=>e===document.activeElement),true,'Keyboard could not reach link');
+                            await settleActionTransitions(anchor);
                             const keyboard=await style(anchor);
                             assert.equal(keyboard.visible,true);
                             assert.ok(keyboard.outline!=='none'&&keyboard.outlineWidth>=2);
@@ -815,6 +820,7 @@ async function changeWithPassword(root) {
                             await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
                             await page.mouse.down();
                             try{
+                                await settleActionTransitions(anchor);
                                 assert.equal((await style(anchor)).outline,'none','Pointer has a redundant focus outline');
                                 await screenshot(page,'actions-'+kind+'-'+language+'-pointer');
                             }finally{await page.mouse.up();}
@@ -890,21 +896,15 @@ async function changeWithPassword(root) {
                                     outlineWidth:parseFloat(style.outlineWidth),shadow:style.boxShadow,
                                     keyboard:e.matches(':focus-visible'),hover:e.matches(':hover'),active:e.matches(':active')};
                             });
-                            const settle=()=>link.evaluate(async e=>{
-                                // Astra transitions the outline as well as color.
-                                // Sample the settled interaction, not a partial ring.
-                                getComputedStyle(e).outlineWidth;
-                                await Promise.all(e.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished.catch(()=>{})));
-                            });
                             const readable=state=>{
                                 assert.equal(state.decoration,'none');
                                 assert.ok(state.contrast>=4.5,'Unreadable feedback action: '+JSON.stringify(state));
                             };
-                            await page.mouse.move(0,0);await settle();
+                            await page.mouse.move(0,0);await settleActionTransitions(link);
                             const resting=await appearance();readable(resting);
                             assert.equal(resting.hover,false);
                             assert.equal(resting.display,'block');assert.ok(resting.weight>=600);
-                            await link.hover();await settle();
+                            await link.hover();await settleActionTransitions(link);
                             const hover=await appearance();readable(hover);
                             assert.equal(hover.hover,true);
                             assert.ok(resting.color.reduce((n,c,i)=>n+Math.abs(c-hover.color[i]),0)>45,'No distinct hover color');
@@ -912,7 +912,7 @@ async function changeWithPassword(root) {
                             await page.mouse.move(0,0);
                             for(let i=0;i<30&&!await link.evaluate(e=>e===document.activeElement);i++)await page.keyboard.press('Tab');
                             assert.equal(await link.evaluate(e=>e===document.activeElement),true,'Recovery link not keyboard reachable');
-                            await settle();
+                            await settleActionTransitions(link);
                             const keyboard=await appearance();readable(keyboard);
                             assert.equal(keyboard.keyboard,true);
                             assert.equal(keyboard.outline,'solid');assert.ok(keyboard.outlineWidth>=2);
@@ -920,10 +920,10 @@ async function changeWithPassword(root) {
                             // Change focus before testing a fresh pointer activation.
                             await page.keyboard.press('Shift+Tab');
                             assert.equal(await link.evaluate(e=>e===document.activeElement),false);
-                            await link.hover();await settle();
+                            await link.hover();await settleActionTransitions(link);
                             await page.mouse.down();
                             try{
-                                await settle();
+                                await settleActionTransitions(link);
                                 const active=await appearance();readable(active);
                                 assert.equal(active.active,true);
                                 assert.notDeepEqual(active.color,hover.color,'No distinct active treatment');
