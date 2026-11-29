@@ -822,6 +822,119 @@ async function changeWithPassword(root) {
                         }
                     }finally{command('typography','off');}
                 });
+                await probe(browser,'navigation recovery link '+(locale||'en_US'),async page=>{
+                    // A failed method GET and an inert, intercepted native form
+                    // response exercise the actual controller without sending
+                    // credentials or repeating a mutation on the fixture server.
+                    const language=locale||'en_US';
+                    for(const kind of ['standalone','popup']){
+                        const popup=kind==='popup';
+                        let shell,trigger,target,expected;
+                        if(popup){
+                            await page.goto(fixture.shortcode);
+                            await page.locator('[data-ach-popup-open]').click();
+                            shell=page.locator('dialog [data-ach-embedded]');
+                            await shell.locator('a[data-ach-native-link]').click();
+                            const form=shell.locator('form[data-ach-native-method=password]');
+                            await form.waitFor();
+                            target=await form.evaluate(e=>e.action);
+                            expected=await shell.evaluate(e=>e.dataset.achReturn);
+                            await form.locator('[autocomplete=username]').fill('inert-fixture-input');
+                            await form.locator('[autocomplete=current-password]').fill('inert-fixture-value');
+                            trigger=form.locator('button[type=submit]');
+                        }else{
+                            const url=new URL(base+'/wp-login.php');url.searchParams.set('ach_accounts_method','password');
+                            await page.goto(url.href);
+                            shell=page.locator('[data-ach-auth-shell]');
+                            trigger=shell.locator('a[data-ach-method].ach-accounts-native');
+                            target=expected=await trigger.evaluate(e=>e.href);
+                        }
+                        const attempts=[];
+                        // Never forward the controlled failure to WordPress.
+                        // The deliberate navigation fallback still uses a real GET.
+                        await page.route(url=>url.href===target,async route=>{
+                            const req=route.request();
+                            if(req.method()==='GET'&&req.isNavigationRequest())return route.continue();
+                            attempts.push(req.method());
+                            await route.fulfill({status:503,contentType:'text/plain',body:'Controlled fixture response'});
+                        });
+                        try{
+                            await trigger.click();
+                            const notice=q(shell,'navigation-status');
+                            const link=notice.locator('a');
+                            await link.waitFor({state:'visible'});
+                            assert.equal(await notice.getAttribute('role'),'status');
+                            assert.equal(await notice.getAttribute('data-feedback'),popup?'warning':'error');
+                            assert.equal(await link.innerText(),locale?'تلاش مجدد':'Try again');
+                            assert.ok(await link.evaluate(e=>e.classList.contains('ach-accounts-native')&&
+                                !e.hasAttribute('data-ach-method')&&!e.hasAttribute('data-ach-native-link')&&!e.hasAttribute('data-ach-reset')));
+                            assert.equal(await link.evaluate(e=>e.href),expected);
+                            assert.equal(new URL(expected).origin,base);
+                            if(popup){
+                                assert.equal(await shell.locator('form[data-ach-native-method=password]').isVisible(),false);
+                            }
+                            assert.deepEqual(attempts,[popup?'POST':'GET']);
+                            const appearance=()=>link.evaluate(e=>{
+                                const style=getComputedStyle(e);
+                                const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+                                const ctx=canvas.getContext('2d');
+                                const rgb=v=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=v;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data].slice(0,3);};
+                                const luminance=v=>v.map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4).reduce((a,n,i)=>a+n*[.2126,.7152,.0722][i],0);
+                                const color=rgb(style.color),bg=rgb(getComputedStyle(e.parentElement).backgroundColor);
+                                const a=luminance(color),b=luminance(bg);
+                                return {color,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05),weight:Number(style.fontWeight),
+                                    display:style.display,decoration:style.textDecorationLine,outline:style.outlineStyle,
+                                    outlineWidth:parseFloat(style.outlineWidth),shadow:style.boxShadow,
+                                    keyboard:e.matches(':focus-visible'),hover:e.matches(':hover'),active:e.matches(':active')};
+                            });
+                            const settle=()=>link.evaluate(async e=>{
+                                getComputedStyle(e).color;
+                                await Promise.all(e.getAnimations().filter(a=>a instanceof CSSTransition&&a.transitionProperty==='color').map(a=>a.finished.catch(()=>{})));
+                            });
+                            const readable=state=>{
+                                assert.equal(state.decoration,'none');
+                                assert.ok(state.contrast>=4.5,'Unreadable feedback action: '+JSON.stringify(state));
+                            };
+                            await page.mouse.move(0,0);await settle();
+                            const resting=await appearance();readable(resting);
+                            assert.equal(resting.hover,false);
+                            assert.equal(resting.display,'block');assert.ok(resting.weight>=600);
+                            await link.hover();await settle();
+                            const hover=await appearance();readable(hover);
+                            assert.equal(hover.hover,true);
+                            assert.ok(resting.color.reduce((n,c,i)=>n+Math.abs(c-hover.color[i]),0)>45,'No distinct hover color');
+                            await screenshot(page,'navigation-'+kind+'-'+language+'-hover');
+                            await page.mouse.move(0,0);
+                            for(let i=0;i<30&&!await link.evaluate(e=>e===document.activeElement);i++)await page.keyboard.press('Tab');
+                            assert.equal(await link.evaluate(e=>e===document.activeElement),true,'Recovery link not keyboard reachable');
+                            await settle();
+                            const keyboard=await appearance();readable(keyboard);
+                            assert.equal(keyboard.keyboard,true);
+                            assert.equal(keyboard.outline,'solid');assert.ok(keyboard.outlineWidth>=2);
+                            await screenshot(page,'navigation-'+kind+'-'+language+'-keyboard');
+                            // Change focus before testing a fresh pointer activation.
+                            await page.keyboard.press('Shift+Tab');
+                            assert.equal(await link.evaluate(e=>e===document.activeElement),false);
+                            await link.hover();await settle();
+                            await page.mouse.down();
+                            try{
+                                await settle();
+                                const active=await appearance();readable(active);
+                                assert.equal(active.active,true);
+                                assert.notDeepEqual(active.color,hover.color,'No distinct active treatment');
+                                assert.equal(active.outline,'none');assert.equal(active.shadow,'none');
+                                assert.deepEqual(attempts,[popup?'POST':'GET'],'Unexpected automatic request replay');
+                                await screenshot(page,'navigation-'+kind+'-'+language+'-pointer');
+                            }catch(error){
+                                await page.mouse.move(0,0);await page.mouse.up();throw error;
+                            }
+                            const navigation=page.waitForRequest(req=>req.isNavigationRequest()&&req.url()===expected&&req.method()==='GET');
+                            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.mouse.up()]);
+                            await navigation;
+                            assert.deepEqual(attempts,[popup?'POST':'GET'],'Unexpected replay on recovery navigation');
+                        }finally{await page.unrouteAll({behavior:'wait'});}
+                    }
+                });
                 await probe(browser,'compact native fields and intrinsic growth '+(locale||'en_US'),async page=>{
                     const url=new URL(fixture.account);url.searchParams.set('ach_accounts_method','password');
                     await page.setViewportSize({width:1100,height:900});

@@ -1367,7 +1367,8 @@
             if(body&&form)form.hidden=true;
             const notice=shell.querySelector('[data-ach-navigation-status]');
             if(notice){
-                const link=document.createElement('a');link.href=body?(shell.dataset.achReturn||url.href):url.href;
+                const link=document.createElement('a');link.className='ach-accounts-native';
+                link.href=body?(shell.dataset.achReturn||url.href):url.href;
                 if(local(link.href)){link.textContent=strings.retry_status||'↻';notice.append(' ',link);}
             }
         }finally{
