@@ -11,20 +11,31 @@ defined('ABSPATH') || exit;
  */
 final class Diagnostics
 {
-    private static function write(array $record): bool
+    private static function write(array $record,?string $marker=null): bool
     {
         global $wpdb;
         $table = Schema::table('events');
         $record['retire_at'] = $record['created_at'] + Settings::retentionSeconds();
         $old = $wpdb->suppress_errors(true);
         try {
-            return $wpdb->query($wpdb->prepare(
-                "INSERT INTO $table (id,category,purpose,provider,state,event_code,provider_reference,recipient_tail,duration_ms,created_at,retire_at,actor_id,request_id)
-                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%d,%d,%d,%d,%s) ON DUPLICATE KEY UPDATE id=id",
+            $values='%s,%s,%s,%s,%s,%s,%s,%s,%d,%d,%d,%d,%s';
+            $args=[
                 $record['id'], $record['category'], $record['purpose'], $record['provider'], $record['state'],
                 $record['event_code'], $record['provider_reference'], $record['recipient_tail'],
-                $record['duration_ms'], $record['created_at'], $record['retire_at'], $record['actor_id']??0, $record['request_id']??''
-            )) !== false;
+                $record['duration_ms'], $record['created_at'], $record['retire_at'], $record['actor_id']??0, $record['request_id']??'',
+            ];
+            // Ordinary evidence stays best-effort/idempotent. Required manual
+            // audit must insert exactly one row on the original SQL session.
+            $tail="VALUES ($values) ON DUPLICATE KEY UPDATE id=id";
+            if($marker!==null){
+                $tail="SELECT $values WHERE ".Verification::MANUAL_TRANSACTION_MARKER."=%s";
+                $args[]=$marker;
+            }
+            $changed=$wpdb->query($wpdb->prepare(
+                "INSERT INTO $table (id,category,purpose,provider,state,event_code,provider_reference,recipient_tail,duration_ms,created_at,retire_at,actor_id,request_id) ".$tail,
+                ...$args
+            ));
+            return $marker===null ? $changed!==false : $changed===1;
         } finally {
             $wpdb->suppress_errors($old);
         }
@@ -51,7 +62,7 @@ final class Diagnostics
     }
 
     /** Required non-secret audit for the manual proof transaction. */
-    public static function recordManual(object $row,int $actor,string $stage,int $now): void
+    public static function recordManual(object $row,int $actor,string $stage,int $now,string $marker): void
     {
         if(!in_array($stage,['manual_code_issued','manual_code_verified'],true) || $actor<1){
             throw new VerificationError('invalid_context');
@@ -61,7 +72,7 @@ final class Diagnostics
             'provider'=>'','state'=>'accepted','event_code'=>$stage,'provider_reference'=>'',
             'recipient_tail'=>substr($row->mobile,-4),'duration_ms'=>0,'created_at'=>$now,
             'actor_id'=>$actor,'request_id'=>$row->id,
-        ])){throw new VerificationError('storage_unavailable');}
+        ],$marker)){throw new VerificationError('storage_unavailable');}
     }
 
     public static function connection(string $provider, SendResult $result, int $duration): array

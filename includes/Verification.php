@@ -44,6 +44,8 @@ final class VerificationPolicy
 final class Verification
 {
     public const MANUAL_CAPABILITY = 'ach_wp_accounts_issue_manual_code';
+    // Per-operation session variable; reconnecting loses the marker.
+    public const MANUAL_TRANSACTION_MARKER = '@ach_wpa_manual_tx';
     private const PURPOSES = ['login', 'link', 'step_up', 'password_reset'];
     private const THIRTY_DAYS = 30 * 86400;
 
@@ -524,16 +526,30 @@ final class Verification
         return $candidates;
     }
 
-    /** No secret is returned unless both the rotation and audit commit. */
+    private function assertManualConnection(string $marker): void
+    {
+        $row=$this->row('SELECT '.self::MANUAL_TRANSACTION_MARKER.' AS marker');
+        if(!$row || $row->marker!==$marker){throw new VerificationError('storage_unavailable');}
+    }
+
+    /** wpdb can reconnect and replay an individual SQL statement. Set a fresh
+     * server-session marker before START and require it inside every mutation,
+     * not just in a preceding connection check. A replay on a replacement
+     * connection cannot change either table. No credential is returned unless
+     * COMMIT and the post-commit confirmation both succeed on this session.
+     */
     private function manualTransaction(callable $operation): mixed
     {
-        $connection=$this->connection();
-        $this->query('START TRANSACTION');
+        global $wpdb;
+        $marker=bin2hex(random_bytes(16));
+        $this->query($wpdb->prepare('SET '.self::MANUAL_TRANSACTION_MARKER.' = %s',$marker));
         try{
-            $result=$operation();
-            if($this->connection()!==$connection){throw new VerificationError('storage_unavailable');}
+            $this->query('START TRANSACTION');
+            $this->assertManualConnection($marker);
+            $result=$operation($marker);
+            $this->assertManualConnection($marker);
             $this->query('COMMIT');
-            if($this->connection()!==$connection){throw new VerificationError('storage_unavailable');}
+            $this->assertManualConnection($marker);
             return $result;
         }catch(\Throwable $error){
             try{$this->query('ROLLBACK');}catch(\Throwable $ignored){}
@@ -555,7 +571,7 @@ final class Verification
         }
         try{$mobile=Mobile::normalize($mobile);}catch(\InvalidArgumentException $error){throw new VerificationError('invalid_mobile');}
         $actor=get_current_user_id();
-        return $this->manualTransaction(function()use($id,$mobile,$version,$actor):array{
+        return $this->manualTransaction(function(string $marker)use($id,$mobile,$version,$actor):array{
             global $wpdb;
             $row=$this->challenge($id,true);
             $now=time();
@@ -572,10 +588,14 @@ final class Verification
             $table=Schema::table('challenges');
             $changed=$this->query($wpdb->prepare(
                 "UPDATE $table SET code_hash=%s,manual_actor=%d,manual_revision=%s WHERE id=%s AND code_hash=%s AND manual_actor=%d AND manual_revision=%s
-                 AND expires_at>%d AND verified_at=0 AND consumed_at=0 AND attempts<max_attempts",
-                $hash,$actor,bin2hex(random_bytes(16)),$id,$row->code_hash,(int)$row->manual_actor,$row->manual_revision,time()));
-            if($changed!==1){throw new VerificationError('manual_unavailable');}
-            Diagnostics::recordManual($row,$actor,'manual_code_issued',$now);
+                 AND expires_at>%d AND verified_at=0 AND consumed_at=0 AND attempts<max_attempts
+                 AND ".self::MANUAL_TRANSACTION_MARKER."=%s",
+                $hash,$actor,bin2hex(random_bytes(16)),$id,$row->code_hash,(int)$row->manual_actor,$row->manual_revision,time(),$marker));
+            if($changed!==1){
+                $this->assertManualConnection($marker);
+                throw new VerificationError('manual_unavailable');
+            }
+            Diagnostics::recordManual($row,$actor,'manual_code_issued',$now,$marker);
             return ['request_id'=>$id,'code'=>$code,'expires_at'=>(int)$row->expires_at];
         });
     }
@@ -617,9 +637,9 @@ final class Verification
                  retire_at=GREATEST(retire_at,%d),code_hash=''",
                 $now, $proofHash, $expires, $expires
             ) . $where;
-            $changed=$manual>0 ? $this->manualTransaction(function()use($sql,$row,$manual,$now):int{
-                $changed=$this->query($sql);
-                if($changed===1){Diagnostics::recordManual($row,$manual,'manual_code_verified',$now);}
+            $changed=$manual>0 ? $this->manualTransaction(function(string $marker)use($wpdb,$sql,$row,$manual,$now):int{
+                $changed=$this->query($sql.$wpdb->prepare(' AND '.self::MANUAL_TRANSACTION_MARKER.'=%s',$marker));
+                if($changed===1){Diagnostics::recordManual($row,$manual,'manual_code_verified',$now,$marker);}
                 return $changed;
             }) : $this->query($sql);
             if ($changed === 1) {
