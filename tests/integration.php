@@ -162,6 +162,10 @@ if (($argv[1] ?? '') === 'worker') {
     try {
         $value = match ($job['action']) {
             'issue' => $service->issue($job['id'], $job['mobile'], $job['purpose'], $job['flow'], $job['network'], new FixtureSender($job['file'])),
+            'manual_issue' => (function()use($service,$job){
+                wp_set_current_user($job['actor']);$_SERVER['HTTPS']='on';
+                return $service->issueManual($job['id'],$job['mobile'],$job['version'],true);
+            })(),
             'account_issue' => (new AccountFlow($service))->issue(
                 $job['browser'],$job['ticket'],$job['network'],new FixtureSender($job['file'],$job['state']??'accepted'),$job['token']??''),
             'cache_snapshot' => fixtureCacheSnapshot(false),
@@ -315,6 +319,41 @@ update_option(Settings::OPTION,$oldSettings,false);
 echo "PASS: concurrent two-stage challenged replay, uncertain dispatch and competing budgets\n";
 if(wp_using_ext_object_cache()){echo "PASS: real Redis eviction, cross-process saved policy, challenged replay and durable spend\n";}
 
+// Manual code rotation and redemption across independent WP processes.
+resetFixture();
+$oldSettings=Settings::current();
+wp_set_current_user($admin->ID);$_SERVER['HTTPS']='on';
+Settings::update(['security'=>['mode'=>'off','manualVerification'=>true]],Settings::read()['revision']);
+$manualService=new Verification(Settings::policy());
+wp_set_current_user(0);
+$manualId=requestId();$manualFlow=flowId();$manualMobile='09352345781';
+$file="$dir/manual-race";
+$manualService->issue($manualId,$manualMobile,'login',$manualFlow,'192.0.2.1',new FixtureSender($file,'uncertain'));
+wp_set_current_user($admin->ID);
+$version=$manualService->manualCandidates([$manualId])[$manualId]['version'];
+$manualJob=['action'=>'manual_issue','saved_policy'=>true,'actor'=>$admin->ID,'id'=>$manualId,'mobile'=>$manualMobile,'version'=>$version];
+$results=race(array_fill(0,4,$manualJob));
+$winners=array_values(array_filter($results,static fn($r)=>$r['ok']));
+check(count($winners)===1&&count(array_filter($results,static fn($r)=>!$r['ok']&&$r['error']==='manual_unavailable'))===3,
+    'Concurrent manual rotation did not have one winner');
+$manualCode=$winners[0]['value']['code'];
+evictFixtureCache();
+$stale=race([$manualJob])[0];
+check(!$stale['ok']&&$stale['error']==='manual_unavailable','Stale manual form replayed after cache eviction');
+$verifyJob=['action'=>'verify','saved_policy'=>true,'id'=>$manualId,'purpose'=>'login','flow'=>$manualFlow,'code'=>$manualCode];
+$results=race(array_fill(0,4,$verifyJob));
+$winners=array_values(array_filter($results,static fn($r)=>$r['ok']));
+check(count($winners)===1&&count(array_filter($results,static fn($r)=>!$r['ok']&&$r['error']==='invalid_proof'))===3,
+    'Concurrent manual redemption did not produce one proof');
+$proof=$winners[0]['value'];
+check($manualService->consume($manualId,'login',$manualFlow,$proof)==='+989352345781','Manual proof failed');
+$events=Schema::table('events');
+check((int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $events WHERE request_id=%s AND event_code='manual_code_issued'",$manualId))===1 &&
+    (int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $events WHERE request_id=%s AND event_code='manual_code_verified'",$manualId))===1 &&
+    count(file($file))===1&&$manualService->usageSnapshot()['last_hour']===1,'Manual audit or SMS accounting duplicated');
+update_option(Settings::OPTION,$oldSettings,false);
+wp_set_current_user(0);
+echo "PASS: concurrent manual rotation, replay after eviction, single proof and audit, no extra SMS\n";
 
 // The rolling budget remains authoritative independent of challenge history
 // and the UTC clock-hour boundary. Move only fixture ledger timestamps.

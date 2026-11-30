@@ -172,13 +172,17 @@ final class Admin
             'fields'=>['fields'],
             'appearance'=>['appearance'],
             'sms'=>['selection','provider','remove','connection','test_send'],
-            'security'=>['verification','security','monitoring'],
-            'diagnostics'=>['retention'],
+            'security'=>['verification','security','monitoring','manual_policy'],
+            'diagnostics'=>['retention','manual_issue'],
         ];
         if (!in_array($action,$allowed[$tab] ?? [],true)) {
             throw new SettingsError('operation');
         }
-        if (!wp_verify_nonce(self::str($post,'_ach_nonce'),'ach_accounts_admin_' . $action)) {
+        $nonceAction='ach_accounts_admin_'.$action;
+        if($action==='manual_issue'){
+            $nonceAction.=':'.self::str($post,'request_id');
+        }
+        if (!wp_verify_nonce(self::str($post,'_ach_nonce'),$nonceAction)) {
             throw new SettingsError('','invalid_nonce');
         }
         $revision = self::str($post,'revision');
@@ -279,6 +283,14 @@ final class Admin
                     $credentialWrite=true;
                 }
                 break;
+            case 'manual_policy':
+                $patch['security']=['manualVerification'=>self::boolean($post,'manualVerification')];
+                break;
+            case 'manual_issue':
+                return ['operation'=>'manual_issue','manual_code'=>(new Verification(Settings::policy()))->issueManual(
+                    self::str($post,'request_id'),self::str($post,'manual_mobile'),
+                    self::str($post,'manual_version'),self::boolean($post,'confirm_ownership')
+                )];
             case 'monitoring':
                 $patch['security']=['emailAlerts'=>self::boolean($post,'emailAlerts'),
                     'monitorCredit'=>self::boolean($post,'monitorCredit'),
@@ -320,7 +332,15 @@ final class Admin
         }
         $post = wp_unslash($_POST);
         try {
+            // Never return an authentication credential in a generic
+            // fragment/ability response. The native POST owns this result.
+            if($fragment && ($post['ach_action']??'')==='manual_issue'){
+                throw new SettingsError('','forbidden');
+            }
             $result = self::process(self::tab(),$post);
+            if(isset($result['manual_code'])){
+                header('Cache-Control: no-store, private');
+            }
             if (isset($result['revision']) && !$fragment) {
                 $args = ['saved'=>$result['revision']];
                 if (self::tab() === 'sms') {
@@ -362,7 +382,7 @@ final class Admin
         foreach (['ach_action','revision','provider','selected_provider',...Settings::booleanKeys(),'first_name','last_name','logo_mode','logo_id','font_id','accent','background','radius','reset_appearance',
             'codeLifetime','cooldown','mobileHourly','networkHourly','siteHourly','siteDaily','verifyHourly','siteThirtyDay',
             'mode','challengeProvider','localWorkBits','localHumanCheck','honeypot','siteKey','browserHourly','browserRecentSeconds','pressurePercent','minSample','minVerifiedPercent','emailAlerts','alertPercent','creditWarning','monitorCredit','trustedProxies',
-            'diagnostics_retention_hours','purpose','request_id'] as $key) {
+            'diagnostics_retention_hours','manualVerification','purpose','request_id'] as $key) {
             if (is_string($post[$key] ?? null)) {
                 $safe[$key] = $post[$key];
             }

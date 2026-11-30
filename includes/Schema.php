@@ -6,7 +6,7 @@ defined('ABSPATH') || exit;
 /** Plugin-owned site tables. No destructive deactivation or uninstall. */
 final class Schema
 {
-    public const VERSION = 2;
+    public const VERSION = 3;
     public const TABLES = ['identities','challenges','limits','session_proofs','events','recovery_emails'];
 
     public static function table(string $name): string
@@ -18,10 +18,9 @@ final class Schema
         return $wpdb->prefix . 'ach_accounts_' . $name;
     }
 
-    public static function install(bool $create = true): void
+    private static function definitions(int $version): array
     {
         global $wpdb;
-        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $identities = self::table('identities');
         $challenges = self::table('challenges');
         $collation = $wpdb->get_charset_collate();
@@ -61,7 +60,9 @@ final class Schema
             verified_at bigint(20) unsigned NOT NULL DEFAULT 0,
             proof_hash char(64) NOT NULL DEFAULT '',
             proof_expires_at bigint(20) unsigned NOT NULL DEFAULT 0,
-            consumed_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            consumed_at bigint(20) unsigned NOT NULL DEFAULT 0," . ($version>=3 ? "
+            manual_actor bigint(20) unsigned NOT NULL DEFAULT 0,
+            manual_revision char(32) NOT NULL DEFAULT ''," : "") . "
             retire_at bigint(20) unsigned NOT NULL,
             PRIMARY KEY  (id),
             KEY mobile_revision (mobile,identity_revision),
@@ -79,12 +80,15 @@ final class Schema
             state varchar(16) NOT NULL,
             event_code varchar(64) NOT NULL,
             provider_reference varchar(128) NOT NULL DEFAULT '',
-            recipient_tail char(4) NOT NULL DEFAULT '',
+            recipient_tail char(4) NOT NULL DEFAULT ''," . ($version>=3 ? "
+            actor_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            request_id char(32) NOT NULL DEFAULT ''," : "") . "
             duration_ms int(10) unsigned NOT NULL DEFAULT 0,
             created_at bigint(20) unsigned NOT NULL,
             retire_at bigint(20) unsigned NOT NULL,
             PRIMARY KEY  (id),
-            KEY chronology (created_at,id),
+            KEY chronology (created_at,id)," . ($version>=3 ? "
+            KEY request_id (request_id)," : "") . "
             KEY retire_at (retire_at)
         ) ENGINE=InnoDB $collation;";
         $sessions = self::table('session_proofs');
@@ -111,7 +115,13 @@ final class Schema
             PRIMARY KEY  (user_id),
             KEY retire_at (retire_at)
         ) ENGINE=InnoDB $collation;";
-        foreach ($definitions as $definition) {
+        return $definitions;
+    }
+
+    public static function install(bool $create = true, int $version = self::VERSION): void
+    {
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        foreach (self::definitions($version) as $definition) {
             if ($create) { dbDelta($definition); }
             self::verify($definition);
         }
@@ -143,6 +153,22 @@ final class Schema
         self::verify(self::limitsDefinition(false));
         $definition = self::limitsDefinition();
         dbDelta($definition);
+        self::install(false,2);
+    }
+
+    /** Add manual-issuance provenance without rewriting existing OTP hashes. */
+    public static function upgradeManualVerification(): void
+    {
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        self::install(false,2);
+        foreach(self::definitions(self::VERSION) as $definition){
+            foreach(['challenges','events'] as $name){
+                if(str_starts_with($definition,'CREATE TABLE '.self::table($name).' (')){
+                    dbDelta($definition);
+                    self::verify($definition);
+                }
+            }
+        }
         self::install(false);
     }
 

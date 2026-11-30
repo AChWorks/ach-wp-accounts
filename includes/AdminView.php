@@ -141,6 +141,9 @@ final class AdminView
             'environment_unavailable' => __('Mobile sign-in requires a compatible HTTPS site origin and installed database schema.','ach-wp-accounts'),
             'woocommerce_unavailable' => __('WooCommerce must be active to enable this checkout requirement.','ach-wp-accounts'),
             'https_required' => __('Open administration over HTTPS to enter provider credentials.','ach-wp-accounts'),
+            'forbidden' => __('You do not have permission for this operation.','ach-wp-accounts'),
+            'manual_unavailable' => __('The manual verification request changed, expired or is unavailable. Reload the history and check the exact number.','ach-wp-accounts'),
+            'invalid_mobile' => __('Enter the complete mobile number for this request.','ach-wp-accounts'),
             'confirmation_required' => __('Confirm the requested action first.','ach-wp-accounts'),
             'challenge_unconfigured'=>__('Configure Turnstile keys before selecting Turnstile protection.','ach-wp-accounts'),
             'rate_limited' => __('The configured send or verification limit has been reached. Try again later.','ach-wp-accounts'),
@@ -172,6 +175,12 @@ final class AdminView
                 echo '<div><dt>' . esc_html($label) . '</dt><dd><bdi dir="ltr">' . esc_html($value) . '</bdi></dd></div>';
             }
         }
+        if(($r['actor_id']??0)>0){
+            echo '<div><dt>'.esc_html__('Administrator ID','ach-wp-accounts').'</dt><dd><bdi dir="ltr">'.esc_html((string)$r['actor_id']).'</bdi></dd></div>';
+        }
+        if(($r['request_id']??'')!==''){
+            echo '<div><dt>'.esc_html__('Related request','ach-wp-accounts').'</dt><dd><bdi dir="ltr">'.esc_html($r['request_id']).'</bdi></dd></div>';
+        }
         echo '</dl>';
         if (($r['recorded'] ?? true) === false) {
             self::paragraph(__('The connection result could not be recorded in diagnostic history.','ach-wp-accounts'));
@@ -187,7 +196,11 @@ final class AdminView
     private static function eventState(string $state, string $category): string
     {
         return match ($state) {
-            'accepted' => $category === 'connection' ? __('Connected','ach-wp-accounts') : __('Accepted by provider','ach-wp-accounts'),
+            'accepted' => match($category){
+                'connection'=>__('Connected','ach-wp-accounts'),
+                'manual'=>__('Recorded','ach-wp-accounts'),
+                default=>__('Accepted by provider','ach-wp-accounts'),
+            },
             'failed' => __('Failed','ach-wp-accounts'),
             default => __('Uncertain','ach-wp-accounts'),
         };
@@ -232,13 +245,13 @@ final class AdminView
         }
     }
 
-    public static function render(string $tab, array $settings, array $result, bool $fragment = false): void
+    public static function render(string $tab, array $settings, #[\SensitiveParameter] array $result, bool $fragment = false): void
     {
         Settings::requireOperator();
         self::$result = $result;
         // Progressive client retains only edited controls; native POST
         // fallback still renders the submitted non-secret draft.
-        if ($fragment) { unset(self::$result['draft']); }
+        if ($fragment) { unset(self::$result['draft'],self::$result['manual_code']); }
         $navigation = [
             'loading'=>__('Loading settings…','ach-wp-accounts'),
             'failed'=>__('Settings could not be loaded. Try again.','ach-wp-accounts'),
@@ -640,6 +653,15 @@ final class AdminView
             __('Leave empty when the web server already resolves the client IP. Only enter verified proxies that overwrite or append the forwarding chain.','ach-wp-accounts'),true);
         self::endForm(__('Save protection settings','ach-wp-accounts'));
         echo '</section><section class="ach-admin-panel">';
+        self::title(__('Manual verification','ach-wp-accounts'));
+        self::startForm('security','manual_policy',$s);
+        $manual=array_replace($s['security'],self::draft('manual_policy'));
+        self::checkbox('manualVerification',__('Allow administrator-issued verification codes','ach-wp-accounts'),
+            (string)$manual['manualVerification']==='1',
+            __('Only enable this if trusted administrators independently establish control of the exact mobile number. A manually verified code grants the same permitted account proof as SMS.','ach-wp-accounts'),true);
+        self::paragraph(__('Manual issuance requires a separate WordPress capability and HTTPS. Disabling this option prevents further manual issuance and redemption.','ach-wp-accounts'));
+        self::endForm(__('Save manual verification settings','ach-wp-accounts'));
+        echo '</section><section class="ach-admin-panel">';
         self::title(__('Notifications','ach-wp-accounts'));
         $config=array_replace($s['security'],self::draft('monitoring'));
         self::startForm('security','monitoring',$s);
@@ -650,6 +672,23 @@ final class AdminView
             __('Use the units reported by the provider account.','ach-wp-accounts'),true,true);
         self::endForm(__('Save notification settings','ach-wp-accounts'));
         echo '</section>';
+    }
+
+    /** Deliberate native POST; never included in the generic AJAX form state. */
+    private static function manualForm(string $id,array $candidate,array $filters): void
+    {
+        echo '<div class="ach-admin-receipt">';
+        self::paragraph(__('Issue a replacement code only after independently verifying control of the complete number. No new SMS will be sent.','ach-wp-accounts'));
+        printf('<form method="post" action="%s" data-ach-manual-form>',esc_url(Admin::url('diagnostics',$filters)));
+        self::hidden('ach_action','manual_issue');
+        self::hidden('request_id',$id);
+        self::hidden('manual_version',$candidate['version']);
+        self::hidden('_ach_nonce',wp_create_nonce('ach_accounts_admin_manual_issue:'.$id));
+        self::input('manual_mobile',__('Complete mobile number','ach-wp-accounts'),'','text','',true,true);
+        self::checkbox('confirm_ownership',__('I independently verified that this customer controls this mobile number.','ach-wp-accounts'),false);
+        self::paragraph(__('Expires at','ach-wp-accounts').': '.self::time($candidate['expires_at']));
+        self::endForm(__('Issue manual code','ach-wp-accounts'),'secondary');
+        echo '</div>';
     }
 
     private static function diagnostics(array $s): void
@@ -694,7 +733,7 @@ final class AdminView
             }
         }
         echo '</section>';
-        $categories = ['sms'=>__('SMS','ach-wp-accounts'),'connection'=>__('Connection','ach-wp-accounts'),'account'=>__('Account operations','ach-wp-accounts')];
+        $categories = ['sms'=>__('SMS','ach-wp-accounts'),'connection'=>__('Connection','ach-wp-accounts'),'account'=>__('Account operations','ach-wp-accounts'),'manual'=>__('Manual verification','ach-wp-accounts')];
         $states = ['accepted'=>__('Accepted','ach-wp-accounts'),'failed'=>__('Failed','ach-wp-accounts'),'uncertain'=>__('Uncertain','ach-wp-accounts')];
         $filters = [];
         foreach (['category','provider','state','correlation_id','cursor'] as $key) {
@@ -706,6 +745,16 @@ final class AdminView
         echo '<section class="ach-admin-panel">';
         self::title(__('Diagnostic history','ach-wp-accounts'));
         self::paragraph(__('Provider acceptance does not confirm delivery. Times use the WordPress site timezone.','ach-wp-accounts'));
+        $manualResult=self::$result['manual_code']??null;
+        if(is_array($manualResult) && Verification::manualAllowed()){
+            echo '<div class="ach-admin-receipt" role="status" data-ach-new-receipt tabindex="-1">';
+            self::title(__('Manual verification code','ach-wp-accounts'));
+            self::paragraph(__('Give this code only to the independently verified controller of the number. The previous code has been replaced. This code is shown only in this response.','ach-wp-accounts'));
+            echo '<p><code data-ach-manual-code dir="ltr">'.esc_html($manualResult['code']).'</code></p>';
+            self::paragraph(__('Expires at','ach-wp-accounts').': '.self::time($manualResult['expires_at']));
+            self::paragraph(__('Related request','ach-wp-accounts').': '.$manualResult['request_id']);
+            echo '</div>';
+        }
         printf('<form method="get" action="%s" class="ach-admin-filter">',esc_url(admin_url('admin.php')));
         self::hidden('page',Admin::PAGE);
         self::hidden('tab','diagnostics');
@@ -718,6 +767,8 @@ final class AdminView
         echo '</form>';
         try {
             $page = Diagnostics::query($filters);
+            $manualCandidates=(new Verification(Settings::policy()))->manualCandidates(array_column(
+                array_filter($page['items'],static fn($r)=>$r['category']==='sms'),'correlation_id'));
             if (!$page['items']) {
                 self::paragraph($filters ? __('No matching diagnostic events.','ach-wp-accounts') : __('No diagnostic events have been recorded yet.','ach-wp-accounts'));
             } else {
@@ -741,7 +792,10 @@ final class AdminView
                     echo '</td><td>'.esc_html(Admin::providers()[$r['provider']] ?? '—').'</td>';
                     printf('<td><span class="ach-admin-state ach-admin-state-%s">%s</span></td>',esc_attr($r['state']),esc_html(self::eventState($r['state'],$r['category'])));
                     echo '<td><bdi dir="ltr">'.esc_html($r['recipient_tail'] !== '' ? '••••'.$r['recipient_tail'] : '—').'</bdi></td>';
-                    echo '<td><details><summary>'.esc_html($r['code'] ?: __('View details','ach-wp-accounts')).'</summary>';
+                    $detail=$r['category']==='manual' ? ($r['code']==='manual_code_verified'
+                        ? __('Manual code verified','ach-wp-accounts') : __('Manual code issued','ach-wp-accounts'))
+                        : ($r['code'] ?: __('View details','ach-wp-accounts'));
+                    echo '<td><details><summary>'.esc_html($detail).'</summary>';
                     self::receipt($r);
                     if ($r['verification_state'] !== '') {
                         $labels = [
@@ -749,11 +803,15 @@ final class AdminView
                             'verified'=>__('Verified','ach-wp-accounts'),'not_sent'=>__('Not sent','ach-wp-accounts'),
                             'expired'=>__('Expired','ach-wp-accounts'),'attempts_exhausted'=>__('Attempts exhausted','ach-wp-accounts'),
                             'awaiting_code'=>__('Awaiting code','ach-wp-accounts'),
+                            'awaiting_manual_code'=>__('Awaiting manual code','ach-wp-accounts'),
                         ];
                         self::paragraph(__('Verification state:','ach-wp-accounts').' '.($labels[$r['verification_state']] ?? $r['verification_state']));
                     }
                     if ($r['attempts'] !== null) {
                         self::paragraph(__('Attempts:','ach-wp-accounts').' '.number_format_i18n($r['attempts']));
+                    }
+                    if(isset($manualCandidates[$r['correlation_id']])){
+                        self::manualForm($r['correlation_id'],$manualCandidates[$r['correlation_id']],$filters);
                     }
                     echo '</details></td></tr>';
                 }
@@ -770,7 +828,7 @@ final class AdminView
                 }
                 echo '</div>';
             }
-        } catch (SettingsError $error) {
+        } catch (SettingsError|VerificationError $error) {
             self::notice(self::error($error->getMessage()));
         }
         echo '</section><section class="ach-admin-panel">';

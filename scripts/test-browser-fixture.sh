@@ -68,10 +68,11 @@ done
 curl -ksSf --max-time 5 "$ACH_BROWSER_URL/wp-login.php" >/dev/null
 # Focused reruns use the same real fixture; default acceptance runs all suites.
 case "${ACH_BROWSER_SUITE:-all}" in
-    all) "$node_bin" "$repo/tests/browser-checkout.cjs"; "$node_bin" "$repo/tests/browser-ux.cjs"; "$node_bin" "$repo/tests/browser-field-states.cjs"; "$node_bin" "$repo/tests/browser-security.cjs" ;;
+    all) "$node_bin" "$repo/tests/browser-checkout.cjs"; "$node_bin" "$repo/tests/browser-ux.cjs"; "$node_bin" "$repo/tests/browser-field-states.cjs"; "$node_bin" "$repo/tests/browser-security.cjs"; "$node_bin" "$repo/tests/browser-manual.cjs" ;;
     checkout) "$node_bin" "$repo/tests/browser-checkout.cjs" ;;
     ux) "$node_bin" "$repo/tests/browser-ux.cjs" ;;
     fields) "$node_bin" "$repo/tests/browser-field-states.cjs" ;;
     security) "$node_bin" "$repo/tests/browser-security.cjs" ;;
-    *) echo 'Invalid ACH_BROWSER_SUITE (all, checkout, ux, fields, security)' >&2; exit 2 ;;
+    manual) "$node_bin" "$repo/tests/browser-manual.cjs" ;;
+    *) echo 'Invalid ACH_BROWSER_SUITE (all, checkout, ux, fields, security, manual)' >&2; exit 2 ;;
 esac

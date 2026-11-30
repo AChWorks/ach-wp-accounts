@@ -153,6 +153,8 @@ if [[ -n "${OBJECT_CACHE_ARCHIVE:-}" ]]; then
 fi
 "$php_bin" "$repo/tests/integration.php"
 "$php_bin" "$repo/tests/security.php"
+"$php_bin" "$repo/tests/manual-verification.php"
+"$php_bin" "$repo/tests/manual-reconnect.php"
 
 "$php_bin" "$repo/tests/providers.php"
 "$php_bin" "$repo/tests/abilities.php"
