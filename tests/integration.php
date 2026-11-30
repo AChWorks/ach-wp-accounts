@@ -278,8 +278,16 @@ for($i=0;$i<4;$i++){
 }
 $first=array_replace($jobs[0],['state'=>'uncertain']);
 $results=race(array_fill(0,4,$first));
-check(count(array_filter($results,static fn($r)=>$r['ok']&&$r['value']['state']==='uncertain'))===4 &&
-    count(file($file))===1,'Concurrent challenged replay duplicated or lost uncertain dispatch');
+$outcomes=array_map(static fn($r)=>$r['ok']?$r['value']['state']:$r['error'],$results);
+$sent=is_file($file)?count(file($file)):0;
+if($outcomes!==array_fill(0,4,'uncertain') || $sent!==1){
+    // Fixture-only diagnostic: inspect whether InnoDB detected a deadlock,
+    // but do not dump SQL statements, request tokens or row contents.
+    $engine=$wpdb->get_row('SHOW ENGINE INNODB STATUS');
+    $deadlock=str_contains((string)($engine->Status??''),'LATEST DETECTED DEADLOCK');
+    echo 'Challenge race outcomes: '.json_encode($outcomes).'; dispatches='.$sent.'; InnoDB deadlock='.($deadlock?'yes':'no').PHP_EOL;
+}
+check($outcomes===array_fill(0,4,'uncertain') && $sent===1,'Concurrent challenged replay duplicated or lost uncertain dispatch');
 $usage=$challengeService->usageSnapshot();
 foreach(['last_hour','last_24_hours','last_30_days'] as $window){
     check($usage[$window]===1,'Initial challenged reservation missing from '.$window);

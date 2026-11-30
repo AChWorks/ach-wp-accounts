@@ -199,12 +199,18 @@ final class AccountFlow
         return hash_hmac('sha256', "ach-wpa-flow\0$browser\0$ticket", wp_salt('auth'));
     }
 
-    public function issue(#[\SensitiveParameter] string $browser, #[\SensitiveParameter] string $ticket, string $network, MobileCodeDelivery $sender, #[\SensitiveParameter] string $challengeToken = ''): array
+    private function openForIssue(#[\SensitiveParameter] string $browser, #[\SensitiveParameter] string $ticket): array
     {
-        $data = self::open($browser, $ticket);
-        if ($data['expires'] - time() < $this->verification->codeLifetime()) {
+        $data=self::open($browser,$ticket);
+        if ($data['expires']-time() < $this->verification->codeLifetime()) {
             throw new VerificationError('invalid_context');
         }
+        return $data;
+    }
+
+    public function issue(#[\SensitiveParameter] string $browser, #[\SensitiveParameter] string $ticket, string $network, MobileCodeDelivery $sender, #[\SensitiveParameter] string $challengeToken = ''): array
+    {
+        $data=$this->openForIssue($browser,$ticket);
         // Capture the validated target binding for privacy attribution. A later
         // owner of the number must never inherit the previous binding's history.
         $target = Identity::byMobile($data['mobile']);
@@ -219,8 +225,30 @@ final class AccountFlow
             $data['id'],$data['mobile'],$data['purpose'],$flow,
             $network,$sender,$revision,$browser,$passed,$security,(bool)($data['honeypot']??false)
         );
+        // Local proof verification is cheap and has no external effect.
+        // A valid supplied proof can enter the real reservation directly,
+        // avoiding a provisional insert/rollback and the resulting InnoDB
+        // deadlocks when several requests redeem the same ticket concurrently.
+        // Invalid tokens are relevant only if the transactional policy
+        // actually requires a challenge; replay and ordinary traffic retain
+        // their existing semantics. The transaction still checks every quota.
+        $localPassed=false;
+        $localError=null;
+        if ($challengeToken!=='' && $security['mode']!=='off' && $security['challengeProvider']==='local') {
+            try {
+                Security::verifyLocal($security,$challengeToken,$data['id'],$flow);
+                $localPassed=true;
+            } catch (VerificationError $error) {
+                $localError=$error;
+            }
+        }
+        if ($localPassed) {
+            // Retain the same ticket/snapshot/lifetime recheck used for an
+            // externally validated challenge.
+            $this->openForIssue($browser,$ticket);
+        }
         try {
-            return $issue(false);
+            return $issue($localPassed);
         } catch (VerificationError $error) {
             if ($error->getMessage()!=='challenge_required') { throw $error; }
             Diagnostics::accountFailure('challenge_required','issue');
@@ -228,16 +256,12 @@ final class AccountFlow
                 return Security::challenge($security,$data['id'],$flow)+['expires_in'=>max(0,$data['expires']-time()-$this->verification->codeLifetime())];
             }
             if ($security['challengeProvider']==='local') {
-                Security::verifyLocal($security,$challengeToken,$data['id'],$flow);
-            } else {
-                Security::verifyChallenge($security,$challengeToken,$data['id']);
+                throw $localError ?? new VerificationError('challenge_invalid');
             }
+            Security::verifyChallenge($security,$challengeToken,$data['id']);
             // Recheck live durable spend and identity after the external
             // validation. Exact replay has already returned without Siteverify.
-            $fresh=self::open($browser,$ticket);
-            if ($fresh['expires']-time() < $this->verification->codeLifetime()) {
-                throw new VerificationError('invalid_context');
-            }
+            $this->openForIssue($browser,$ticket);
             return $issue(true);
         }
     }

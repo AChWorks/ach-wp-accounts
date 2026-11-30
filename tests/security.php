@@ -129,6 +129,13 @@ secCheck($sender->calls===2,'Invalid local work dispatched SMS');
 secCheck($flow->issue($a,$t,'192.0.2.1',$sender,$proof)['state']==='accepted' && $sender->calls===3,'Local proof did not dispatch');
 secCheck($flow->issue($a,$t,'192.0.2.1',$sender,$proof)['state']==='accepted' && $sender->calls===3,'Local replay duplicated dispatch');
 secCheck($vendorCalls===$calls,'Local protection called a vendor');
+secCheck($flow->issue($a,$t,'192.0.2.1',$sender,'invalid-local-token')['state']==='accepted' && $sender->calls===3,
+    'An irrelevant token prevented exact replay');
+secReset();$sender=new SecurityFixtureSender();
+secConfig(['mode'=>'adaptive','localWorkBits'=>10]);
+$t=secTicket($flow,$a,'09123456781');
+secCheck($flow->issue($a,$t,'192.0.2.1',$sender,'invalid-local-token')['state']==='accepted' && $sender->calls===1,
+    'Irrelevant token challenged an otherwise ordinary request');
 secReset();$sender=new SecurityFixtureSender();
 secConfig(['mode'=>'adaptive','localWorkBits'=>10]);
 $t=$flow->start($a,'09123456781','login','wp',honeypot:true);
