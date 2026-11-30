@@ -25,9 +25,10 @@ async function waitVerified(mobile){
     command('manual-fixture','setup');
     command('english');
     const browser=await chromium.launch({headless:true});
+    const adminBrowser=await chromium.launch({headless:true});
     try{
-        const adminContext=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:900}});
-        const admin=await adminContext.newPage();
+        const adminContext=await adminBrowser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:900}});
+        let admin=await adminContext.newPage();
         await admin.goto(base+'/wp-login.php?redirect_to='+encodeURIComponent(base+'/wp-admin/'));
         await admin.locator('#user_login').fill('fixture_admin');
         await admin.locator('#user_pass').fill('fixture-only-admin-password-123');
@@ -47,6 +48,9 @@ async function waitVerified(mobile){
             ['09352345692','failed',process.env.ACH_TEST_PERSIAN==='1'],
         ]){
             command(rtl?'persian':'english');
+            // A new document after changing the site's locale; separate browser processes
+            // preserve the two actors without background-frame scheduling interference.
+            if(rtl){await admin.close();admin=await adminContext.newPage();}
             command('manual-fixture','sms',delivery);
             const customerContext=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844}});
             const customer=await customerContext.newPage();
@@ -63,15 +67,16 @@ async function waitVerified(mobile){
                 assert.equal(before.verified,false);
                 const smsBefore=record();
                 const url=adminUrl+'&tab=diagnostics&correlation_id='+encodeURIComponent(before.row.id);
+                await admin.bringToFront();
                 await admin.goto(url);
                 const form=admin.locator('form[data-ach-manual-form]');
                 const row=admin.locator('tr').filter({has:form});
                 const summary=row.locator('summary');
-                await summary.waitFor({state:'visible'});
-                if(rtl){
-                    await summary.focus();
-                    await summary.press('Enter');
-                }else await summary.click();
+                try{await summary.click({timeout:12000});}catch(error){
+                    console.error('Manual disclosure layout:',await summary.evaluate(el=>{const r=el.getBoundingClientRect(),style=getComputedStyle(el);return {rect:{x:r.x,y:r.y,width:r.width,height:r.height},display:style.display,visibility:style.visibility,visibilityState:document.visibilityState,viewport:[innerWidth,innerHeight],scroll:[scrollX,scrollY],direction:document.documentElement.dir};}));
+                    await admin.screenshot({path:path.join(process.env.ACH_TEST_DIR,'manual-disclosure-failed.png')}).catch(()=>{});
+                    throw error;
+                }
                 assert.equal(await admin.locator('[data-ach-manual-code]').count(),0);
                 assert.ok(await form.isVisible(),'Manual form unavailable');
                 assert.ok(!(await row.innerText()).includes(mobile),'History exposed the complete number');
@@ -90,12 +95,14 @@ async function waitVerified(mobile){
                 assert.equal(record(),smsBefore,'Manual issuance sent another SMS');
                 await admin.goto(url);
                 assert.equal(await admin.locator('[data-ach-manual-code]').count(),0,'GET disclosed an issued code');
+                await customer.bringToFront();
                 await q('code').fill(rtl?persianDigits(code):code);
                 await q('submit').click();
                 const result=await waitVerified(mobile);
                 assert.equal(result.row.send_state,delivery,'Provider outcome was rewritten');
                 assert.equal(result.row.expires_at,before.row.expires_at,'Manual code reset expiry');
                 assert.equal(record(),smsBefore,'Redemption sent another SMS');
+                await admin.bringToFront();
                 await admin.goto(url);
                 assert.equal(await admin.locator('form[data-ach-manual-form]').count(),0,'Consumed request was still issuable');
                 assert.equal(await admin.locator('tbody tr').count(),3,'Issuance or verification audit missing');
@@ -105,5 +112,5 @@ async function waitVerified(mobile){
         }
         await adminContext.close();
         console.log('PASS: real native administrator and customer HTTPS browser flow, opt-in, provider acceptance/failure, one-time response, normal verified identity, audit and RTL when supplied');
-    }finally{command('english');await browser.close();}
+    }finally{command('english');await Promise.all([browser.close(),adminBrowser.close()]);}
 })().catch(error=>{console.error(error);process.exitCode=1;});
