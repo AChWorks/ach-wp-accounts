@@ -98,7 +98,7 @@ final class Lifecycle
                     switch ($target) {
                         case 0:
                             Schema::install();
-                            $target = 2;
+                            $target = Schema::VERSION;
                             break;
                         case 1:
                             Schema::upgradeLimits();
@@ -112,6 +112,10 @@ final class Lifecycle
                             }
                             $target = 2;
                             break;
+                        case 2:
+                            Schema::upgradeManualVerification();
+                            $target = 3;
+                            break;
                         default:
                             throw new VerificationError('schema_unsupported');
                     }
@@ -123,6 +127,12 @@ final class Lifecycle
                 }
             } finally { $wpdb->suppress_errors($old); }
             Settings::install();
+            if($version<3){
+                // Grant the separate native primitive once; do not restore
+                // a deliberately revoked capability on routine activation.
+                $administrator=get_role('administrator');
+                if($administrator){$administrator->add_cap(Verification::MANUAL_CAPABILITY);}
+            }
             self::ensureEpoch();
             self::schedule();
             // Commit version only after actual schema and prerequisites pass.

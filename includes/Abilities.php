@@ -127,6 +127,7 @@ final class Abilities
             'creditWarning'=>self::integer(),
             'monitorCredit'=>['type'=>'boolean'],
             'trustedProxies'=>self::list(self::string()),
+            'manualVerification'=>['type'=>'boolean'],
         ];
         if($output){$security['configured']=['type'=>'boolean'];}
         $result = [
@@ -153,13 +154,14 @@ final class Abilities
     {
         $properties = [
             'correlation_id'=>self::string(), 'timestamp'=>self::integer(),
-            'category'=>self::enum(['sms','connection','account']),
+            'category'=>self::enum(['sms','connection','account','manual']),
             'purpose'=>self::string(), 'provider'=>self::string(),
             'state'=>self::enum(['accepted','failed','uncertain']),
             'level'=>self::enum(['info','warning','error']),
             'code'=>self::string(), 'reference'=>self::string(), 'recipient_tail'=>self::string(),
             'duration_ms'=>self::integer(), 'retry_safety'=>self::enum(['no_automatic_retry','not_applicable']),
             'verification_state'=>self::string(), 'attempts'=>['type'=>['integer','null']],
+            'actor_id'=>self::integer(), 'request_id'=>self::string(),
         ];
         if ($connection) {
             $properties['recorded'] = ['type'=>'boolean'];
@@ -312,7 +314,7 @@ final class Abilities
         self::registerOne('diagnostics-query', __('Query account diagnostics', 'ach-wp-accounts'),
             __('Read paginated redacted message, connection and account-operation evidence; no OTPs, full mobile numbers or credentials.', 'ach-wp-accounts'),
             self::object([
-                'category'=>self::enum(['sms','connection','account']), 'provider'=>$provider,
+                'category'=>self::enum(['sms','connection','account','manual']), 'provider'=>$provider,
                 'state'=>self::enum(['accepted','failed','uncertain']),
                 'purpose'=>self::enum(['login','link','step_up','password_reset','test_login','test_link','test_step_up','test_password_reset','start','issue','complete','continue_registration','reset_password','recovery_email','recovery_password','test_send','security_monitor']),
                 'from'=>self::integer(), 'to'=>self::integer(), 'cursor'=>self::string(),

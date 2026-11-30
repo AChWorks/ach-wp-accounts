@@ -79,7 +79,7 @@ final class Privacy
                 // Match the recorded issue-time binding revision, not merely
                 // the number, so reassignment cannot transfer history.
                 $challengeRows = $wpdb->get_results($wpdb->prepare(
-                    "SELECT c.id,c.purpose,c.provider,c.send_state,c.provider_code,c.provider_reference,c.attempts,c.created_at,c.retire_at
+                    "SELECT c.id,c.purpose,c.provider,c.send_state,c.provider_code,c.provider_reference,c.attempts,c.created_at,c.retire_at,c.manual_actor,c.verified_at
                      FROM ".Schema::table('challenges')." c INNER JOIN ".Schema::table('identities')." b ON b.mobile=c.mobile AND b.revision=c.identity_revision
                      WHERE b.user_id=%d AND b.revision=%s ORDER BY c.created_at,c.id LIMIT 100 OFFSET %d",$id,$identity->revision,$offset));
                 if ($wpdb->last_error!=='') { throw new VerificationError('storage_unavailable'); }
@@ -103,6 +103,7 @@ final class Privacy
                     ['name'=>__('Provider code','ach-wp-accounts'),'value'=>$row->provider_code],
                     ['name'=>__('Message reference','ach-wp-accounts'),'value'=>$row->provider_reference],
                     ['name'=>__('Attempts:','ach-wp-accounts'),'value'=>(string)$row->attempts],
+                    ['name'=>__('Verification method','ach-wp-accounts'),'value'=>$row->manual_actor>0?((int)$row->verified_at>0?__('Manual code verified','ach-wp-accounts'):__('Manual code issued','ach-wp-accounts')):__('SMS','ach-wp-accounts')],
                 ]];
         }
         return ['data'=>$items,'done'=>count($sessionRows)<100 && count($challengeRows)<100];
@@ -175,7 +176,7 @@ final class Privacy
             $challenges = Schema::table('challenges');
             $bindings = Schema::table('identities');
             $removed += self::execute($wpdb->prepare(
-                "DELETE e FROM $events e INNER JOIN $challenges c ON e.id=c.id
+                "DELETE e FROM $events e INNER JOIN $challenges c ON (e.id=c.id OR e.request_id=c.id)
                  INNER JOIN $bindings b ON b.mobile=c.mobile AND b.revision=c.identity_revision WHERE b.user_id=%d AND b.revision=%s",$id,$identity->revision));
             $removed += self::execute($wpdb->prepare(
                 "DELETE c FROM $challenges c INNER JOIN $bindings b ON b.mobile=c.mobile AND b.revision=c.identity_revision

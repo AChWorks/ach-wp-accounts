@@ -19,11 +19,11 @@ final class Diagnostics
         $old = $wpdb->suppress_errors(true);
         try {
             return $wpdb->query($wpdb->prepare(
-                "INSERT INTO $table (id,category,purpose,provider,state,event_code,provider_reference,recipient_tail,duration_ms,created_at,retire_at)
-                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%d,%d,%d) ON DUPLICATE KEY UPDATE id=id",
+                "INSERT INTO $table (id,category,purpose,provider,state,event_code,provider_reference,recipient_tail,duration_ms,created_at,retire_at,actor_id,request_id)
+                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%d,%d,%d,%d,%s) ON DUPLICATE KEY UPDATE id=id",
                 $record['id'], $record['category'], $record['purpose'], $record['provider'], $record['state'],
                 $record['event_code'], $record['provider_reference'], $record['recipient_tail'],
-                $record['duration_ms'], $record['created_at'], $record['retire_at']
+                $record['duration_ms'], $record['created_at'], $record['retire_at'], $record['actor_id']??0, $record['request_id']??''
             )) !== false;
         } finally {
             $wpdb->suppress_errors($old);
@@ -48,6 +48,20 @@ final class Diagnostics
         } catch (\Throwable $ignored) {
             // Live challenge evidence remains available. No external retry.
         }
+    }
+
+    /** Required non-secret audit for the manual proof transaction. */
+    public static function recordManual(object $row,int $actor,string $stage,int $now): void
+    {
+        if(!in_array($stage,['manual_code_issued','manual_code_verified'],true) || $actor<1){
+            throw new VerificationError('invalid_context');
+        }
+        if(!self::write([
+            'id'=>bin2hex(random_bytes(16)),'category'=>'manual','purpose'=>$row->purpose,
+            'provider'=>'','state'=>'accepted','event_code'=>$stage,'provider_reference'=>'',
+            'recipient_tail'=>substr($row->mobile,-4),'duration_ms'=>0,'created_at'=>$now,
+            'actor_id'=>$actor,'request_id'=>$row->id,
+        ])){throw new VerificationError('storage_unavailable');}
     }
 
     public static function connection(string $provider, SendResult $result, int $duration): array
@@ -125,6 +139,8 @@ final class Diagnostics
             'retry_safety' => $row->category === 'sms' ? 'no_automatic_retry' : 'not_applicable',
             'verification_state' => $row->verification_state ?? '',
             'attempts' => isset($row->attempts) ? (int)$row->attempts : null,
+            'actor_id'=>(int)($row->actor_id??0),
+            'request_id'=>$row->request_id??'',
         ];
     }
 
@@ -175,7 +191,7 @@ final class Diagnostics
         $conditions = ['created_at >= %d', 'created_at <= %d'];
         $args = [$from, $to];
         $enums = [
-            'category' => ['sms','connection','account'],
+            'category' => ['sms','connection','account','manual'],
             'provider' => array_column(ProviderRegistry::capabilities(), 'id'),
             'state' => ['accepted','failed','uncertain'],
             'purpose' => ['login','link','step_up','password_reset','test_login','test_link','test_step_up','test_password_reset','start','issue','complete','continue_registration','reset_password','recovery_email','recovery_password','test_send','security_monitor'],
@@ -197,8 +213,8 @@ final class Diagnostics
             if (!is_string($input['correlation_id']) || !preg_match('/\A[0-9a-f]{32}\z/D', $input['correlation_id'])) {
                 throw new SettingsError('correlation_id');
             }
-            $conditions[] = 'id=%s';
-            $args[] = $input['correlation_id'];
+            $conditions[] = '(id=%s OR request_id=%s)';
+            array_push($args,$input['correlation_id'],$input['correlation_id']);
         }
         if (isset($input['cursor'])) {
             if (!is_string($input['cursor']) || !preg_match('/\A([0-9]{1,12}):([0-9a-f]{32})\z/D', $input['cursor'], $m)) {
@@ -213,20 +229,21 @@ final class Diagnostics
         // currently live challenge, use the live row instead (one event, not
         // two); for historic records retain its send result after OTP cleanup.
         $sql = "SELECT * FROM (
-          SELECT e.id,e.category,e.purpose,e.provider,e.state,e.event_code,e.provider_reference,e.recipient_tail,e.duration_ms,e.created_at,
+          SELECT e.id,e.category,e.purpose,e.provider,e.state,e.event_code,e.provider_reference,e.recipient_tail,e.duration_ms,e.created_at,e.actor_id,e.request_id,
                  CASE WHEN LEFT(e.purpose,5)='test_' THEN 'test_only' ELSE '' END AS verification_state,NULL AS attempts
           FROM $events e
           WHERE e.retire_at>%d AND e.created_at >= %d AND e.created_at <= %d
             AND NOT EXISTS (SELECT 1 FROM $challenges c WHERE c.id=e.id AND c.retire_at>%d)
           UNION ALL
           SELECT c.id,'sms' AS category,c.purpose,c.provider,c.send_state AS state,c.provider_code AS event_code,
-                 c.provider_reference,RIGHT(c.mobile,4) AS recipient_tail,c.duration_ms,c.created_at,
+                 c.provider_reference,RIGHT(c.mobile,4) AS recipient_tail,c.duration_ms,c.created_at,c.manual_actor AS actor_id,'' AS request_id,
                  CASE WHEN LEFT(c.purpose,5)='test_' THEN 'test_only'
                       WHEN c.consumed_at>0 THEN 'consumed'
                       WHEN c.verified_at>0 THEN 'verified'
-                      WHEN c.send_state='failed' THEN 'not_sent'
                       WHEN c.expires_at<=%d THEN 'expired'
                       WHEN c.attempts>=c.max_attempts THEN 'attempts_exhausted'
+                      WHEN c.manual_actor>0 THEN 'awaiting_manual_code'
+                      WHEN c.send_state='failed' THEN 'not_sent'
                       ELSE 'awaiting_code' END AS verification_state,c.attempts
           FROM $challenges c WHERE c.retire_at>%d AND c.created_at >= %d AND c.created_at <= %d
         ) AS evidence WHERE " . implode(' AND ', $conditions) . ' ORDER BY created_at DESC,id DESC LIMIT %d';

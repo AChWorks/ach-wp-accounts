@@ -80,6 +80,37 @@ if ($mode==='security-policy') {
     update_option('fixture_turnstile_state',$vendor,false);
     exit;
 }
+if ($mode==='manual-fixture') {
+    $action=$argv[2]??'';
+    if ($action==='setup') {
+        $settings=\ACh\WPAccounts\Settings::current();
+        $settings['auth_enabled']=true;
+        $settings['allow_registration']=true;
+        $settings['registration_fields']=['first_name'=>'off','last_name'=>'off'];
+        $settings['security']['mode']='off';
+        $settings['security']['manualVerification']=false;
+        $settings['verification']['codeLifetime']=300;
+        update_option(\ACh\WPAccounts\Settings::OPTION,$settings,false);
+        update_option('woocommerce_enable_myaccount_registration','yes');
+        update_option('fixture_ux_sms_state','accepted',false);
+        exit;
+    }
+    if($action==='sms' && in_array($argv[3]??'',['accepted','failed','uncertain'],true)){
+        update_option('fixture_ux_sms_state',$argv[3],false);exit;
+    }
+    if($action==='lookup'){
+        global $wpdb;
+        $mobile=\ACh\WPAccounts\Mobile::normalize($argv[3]??'');
+        if(!in_array($mobile,['+989352345691','+989352345692'],true))throw new RuntimeException('Unexpected fixture number');
+        $table=\ACh\WPAccounts\Schema::table('challenges');
+        $row=$wpdb->get_row($wpdb->prepare("SELECT id,send_state,attempts,expires_at,verified_at,consumed_at FROM $table WHERE mobile=%s ORDER BY created_at DESC LIMIT 1",$mobile),ARRAY_A);
+        $identity=\ACh\WPAccounts\Identity::byMobile($mobile);
+        echo wp_json_encode(['row'=>$row,'verified'=>$identity && (int)$identity->verified_at>0,
+            'usage'=>array_intersect_key((new \ACh\WPAccounts\Verification())->usageSnapshot(),array_flip(['last_hour','last_24_hours','last_30_days']))]);
+        exit;
+    }
+    throw new RuntimeException('Invalid manual fixture action');
+}
 if ($mode==='settings-state') {
     $s=\ACh\WPAccounts\Settings::current();
     echo wp_json_encode(['revision'=>$s['revision'],'verification'=>$s['verification'],'appearance'=>$s['appearance'],

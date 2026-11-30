@@ -73,6 +73,9 @@ msgstr "متغیرهای اضافی الگو"
 msgid "Adjust these limits to the site traffic and provider capacity. Limits apply to test messages too."
 msgstr "این سقف‌ها را متناسب با ترافیک سایت و ظرفیت ارائه‌دهنده تنظیم کنید. محدودیت‌ها شامل پیامک‌های آزمایشی نیز می‌شوند."
 
+msgid "Administrator ID"
+msgstr "شناسه مدیر"
+
 msgid "Advanced detection settings"
 msgstr "تنظیمات پیشرفته تشخیص"
 
@@ -84,6 +87,9 @@ msgstr "پس از بررسی آثار عملیات بومی حساب، رزرو 
 
 msgid "All"
 msgstr "همه"
+
+msgid "Allow administrator-issued verification codes"
+msgstr "اجازهٔ صدور کد تأیید توسط مدیر"
 
 msgid "Allow eligible accounts to sign in with an SMS code."
 msgstr "اجازه ورود به حساب‌های مجاز با کد پیامکی."
@@ -132,6 +138,9 @@ msgstr "تعداد تلاش:"
 
 msgid "Awaiting code"
 msgstr "در انتظار کد"
+
+msgid "Awaiting manual code"
+msgstr "در انتظار کد دستی"
 
 msgid "Back"
 msgstr "بازگشت"
@@ -207,6 +216,9 @@ msgstr "بستن"
 
 msgid "Code lifetime (seconds)"
 msgstr "مدت اعتبار کد (ثانیه)"
+
+msgid "Complete mobile number"
+msgstr "شماره موبایل کامل"
 
 msgid "Complete the required field."
 msgstr "فیلد ضروری را تکمیل کنید."
@@ -403,6 +415,9 @@ msgstr "پاسخ سؤال امنیتی را وارد کنید."
 msgid "Enter the code sent to your mobile number."
 msgstr "کد ارسال‌شده به شماره موبایل خود را وارد کنید."
 
+msgid "Enter the complete mobile number for this request."
+msgstr "شماره موبایل کامل این درخواست را وارد کنید."
+
 msgid "Enter the mobile number already verified on your account."
 msgstr "شماره موبایلی را وارد کنید که قبلاً در حساب شما تأیید شده است."
 
@@ -420,6 +435,9 @@ msgstr "اطلاعات ورود قبلی بدون تغییر باقی می‌م�
 
 msgid "Expired"
 msgstr "منقضی‌شده"
+
+msgid "Expires at"
+msgstr "مهلت اعتبار"
 
 msgid "Expiry (UTC)"
 msgstr "انقضا (UTC)"
@@ -454,6 +472,9 @@ msgstr "عمومی"
 msgid "Get verification code"
 msgstr "دریافت کد تأیید"
 
+msgid "Give this code only to the independently verified controller of the number. The previous code has been replaced. This code is shown only in this response."
+msgstr "این کد را فقط به فردی بدهید که مالکیت شمارهٔ او را مستقلاً احراز کرده‌اید. کد قبلی جایگزین شده است. این کد فقط در همین پاسخ نمایش داده می‌شود."
+
 msgid "Hide password"
 msgstr "پنهان کردن رمز عبور"
 
@@ -465,6 +486,9 @@ msgstr "تاریخچه در دسترس نیست"
 
 msgid "I confirm sending one potentially billable test message."
 msgstr "ارسال یک پیامک آزمایشی را که ممکن است هزینه داشته باشد تأیید می‌کنم."
+
+msgid "I independently verified that this customer controls this mobile number."
+msgstr "مالکیت این شماره موبایل را برای این کاربر مستقلاً احراز کرده‌ام."
 
 msgid "Identity source"
 msgstr "منبع هویت"
@@ -492,6 +516,12 @@ msgstr "بررسی ثبت‌نام‌های نیمه‌تمام"
 
 msgid "Invalid credentials."
 msgstr "اطلاعات ورود صحیح نیست."
+
+msgid "Issue a replacement code only after independently verifying control of the complete number. No new SMS will be sent."
+msgstr "فقط پس از احراز مستقل مالکیت شمارهٔ کامل، کد جایگزین صادر کنید. پیامک جدیدی ارسال نمی‌شود."
+
+msgid "Issue manual code"
+msgstr "صدور کد دستی"
 
 msgid "Keep password sign-in available to ordinary customers. Administrators and other privileged accounts retain native access. Check access for customers without a mobile number before disabling."
 msgstr "ورود مشتریان عادی با رمز عبور را فعال نگه دارید. دسترسی بومی مدیران و حساب‌های دارای دسترسی ویژه حفظ می‌شود. پیش از غیرفعال‌سازی، دسترسی مشتریان بدون شماره موبایل را بررسی کنید."
@@ -558,6 +588,21 @@ msgstr "مدیریت گزینه‌های بازیابی"
 
 msgid "Manage your mobile number"
 msgstr "مدیریت شماره موبایل"
+
+msgid "Manual code issued"
+msgstr "کد دستی صادر شده"
+
+msgid "Manual code verified"
+msgstr "کد دستی تأیید شده"
+
+msgid "Manual issuance requires a separate WordPress capability and HTTPS. Disabling this option prevents further manual issuance and redemption."
+msgstr "صدور دستی به مجوز مستقل وردپرس و HTTPS نیاز دارد. غیرفعال کردن این گزینه از صدور و استفاده از کد دستی جلوگیری می‌کند."
+
+msgid "Manual verification"
+msgstr "تأیید دستی"
+
+msgid "Manual verification code"
+msgstr "کد تأیید دستی"
 
 msgid "Maximum 600 seconds."
 msgstr "حداکثر ۶۰۰ ثانیه."
@@ -690,6 +735,9 @@ msgstr "غیرفعال"
 
 msgid "Older events"
 msgstr "رویدادهای قدیمی‌تر"
+
+msgid "Only enable this if trusted administrators independently establish control of the exact mobile number. A manually verified code grants the same permitted account proof as SMS."
+msgstr "فقط زمانی این گزینه را فعال کنید که مدیران مورد اعتماد، مالکیت شمارهٔ دقیق را مستقلاً احراز می‌کنند. کد تأیید دستی همان اعتبار مجاز تأیید پیامکی را دارد."
 
 msgid "Only new accounts see these fields after mobile verification. Native required fields and checkout validation remain unchanged."
 msgstr "این فیلدها فقط برای حساب‌های جدید پس از تأیید موبایل نمایش داده می‌شوند. فیلدهای الزامی بومی و اعتبارسنجی تسویه‌حساب تغییر نمی‌کنند."
@@ -853,6 +901,9 @@ msgstr "شماره موبایل گیرنده"
 msgid "Reconcile an interrupted registration"
 msgstr "تکمیل کنترل‌شده ثبت‌نام نیمه‌تمام"
 
+msgid "Recorded"
+msgstr "ثبت‌شده"
+
 msgid "Recover your existing account"
 msgstr "بازیابی حساب فعلی"
 
@@ -870,6 +921,9 @@ msgstr "پیش‌نمایش ثبت‌نام"
 
 msgid "Registration with email is disabled. Register with your mobile number."
 msgstr "ثبت‌نام با ایمیل غیرفعال است. با شماره موبایل ثبت‌نام کنید."
+
+msgid "Related request"
+msgstr "درخواست مرتبط"
 
 msgid "Release an unstarted registration"
 msgstr "آزادسازی رزرو ثبت‌نام شروع‌نشده"
@@ -952,6 +1006,9 @@ msgstr "پیامک"
 msgid "SMS & verification"
 msgstr "پیامک و تأیید"
 
+msgid "SMS could not be sent. If support provides a verification code, enter it here, or request another message."
+msgstr "ارسال پیامک ناموفق بود. اگر پشتیبانی کد تأیید در اختیارتان قرار داده، آن را اینجا وارد کنید یا پیامک دیگری درخواست کنید."
+
 msgid "SMS per mobile per hour"
 msgstr "سقف پیامک هر شماره در ساعت"
 
@@ -987,6 +1044,9 @@ msgstr "ذخیره تغییرات"
 
 msgid "Save each changed form before leaving this tab."
 msgstr "پیش از خروج از این تب، تغییرات هر فرم را جداگانه ذخیره کنید."
+
+msgid "Save manual verification settings"
+msgstr "ذخیره تنظیمات تأیید دستی"
 
 msgid "Save notification settings"
 msgstr "ذخیره تنظیمات اعلان‌ها"
@@ -1204,6 +1264,9 @@ msgstr "صحت فایل دانلودشده تأیید نشد. هیچ به‌رو
 msgid "The external security widget loads only when required. If it is unavailable, required challenges cannot be bypassed."
 msgstr "ابزار بررسی امنیتی فقط هنگام نیاز بارگذاری می‌شود. در صورت اختلال، بررسی‌های الزامی قابل عبور نیستند."
 
+msgid "The manual verification request changed, expired or is unavailable. Reload the history and check the exact number."
+msgstr "درخواست تأیید دستی تغییر کرده، منقضی شده یا در دسترس نیست. تاریخچه را دوباره بارگذاری و شمارهٔ دقیق را بررسی کنید."
+
 msgid "The message may have been sent. Enter the code if you receive it."
 msgstr "ممکن است پیامک ارسال شده باشد. اگر کد را دریافت کردید، آن را وارد کنید."
 
@@ -1390,6 +1453,9 @@ msgstr "سقف تلاش تأیید هر شماره در ساعت"
 msgid "Verification code"
 msgstr "کد تأیید"
 
+msgid "Verification method"
+msgstr "روش تأیید"
+
 msgid "Verification pattern"
 msgstr "الگوی تأیید"
 
@@ -1479,6 +1545,9 @@ msgstr "بله"
 
 msgid "You are signed in."
 msgstr "شما وارد حساب خود شده‌اید."
+
+msgid "You do not have permission for this operation."
+msgstr "شما مجوز انجام این عملیات را ندارید."
 
 msgid "You do not have permission to manage these settings."
 msgstr "شما اجازه مدیریت این تنظیمات را ندارید."

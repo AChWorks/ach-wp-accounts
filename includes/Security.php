@@ -14,7 +14,7 @@ final class Security
             'browserHourly'=>4,'browserRecentSeconds'=>300,
             'pressurePercent'=>50,'minSample'=>20,'minVerifiedPercent'=>20,
             'siteKey'=>'','secret'=>'','emailAlerts'=>false,'alertPercent'=>80,
-            'creditWarning'=>0,'monitorCredit'=>false,'trustedProxies'=>[],
+            'creditWarning'=>0,'monitorCredit'=>false,'trustedProxies'=>[],'manualVerification'=>false,
         ];
     }
 
@@ -58,7 +58,7 @@ final class Security
                 throw new SettingsError('security.'.$key);
             }
         }
-        foreach(['emailAlerts','monitorCredit','localHumanCheck','honeypot'] as $key){
+        foreach(['emailAlerts','monitorCredit','localHumanCheck','honeypot','manualVerification'] as $key){
             if(!is_bool($next[$key])){throw new SettingsError('security.'.$key);}
         }
         foreach (['siteKey','secret'] as $key) {

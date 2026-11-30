@@ -43,6 +43,7 @@ final class VerificationPolicy
  */
 final class Verification
 {
+    public const MANUAL_CAPABILITY = 'ach_wp_accounts_issue_manual_code';
     private const PURPOSES = ['login', 'link', 'step_up', 'password_reset'];
     private const THIRTY_DAYS = 30 * 86400;
 
@@ -127,7 +128,8 @@ final class Verification
             'expires_at' => (int) $row->expires_at,
             'expires_in' => max(0, (int) $row->expires_at - time()),
             'retry_after' => max(0, (int) $row->resend_at - time()),
-        ];
+        ] + ($row->send_state==='failed' && $this->manualEligible($row,time()) && self::manualEnabled()
+            ? ['manual_available'=>true] : []);
     }
 
     /** Preserve v1 fixed-window accounting only during a schema transition. */
@@ -440,7 +442,7 @@ final class Verification
         $duration = (int) min(4294967295, (hrtime(true) - $start) / 1000000);
         $this->query($wpdb->prepare(
             "UPDATE `$table` SET send_state=%s,provider_code=%s,provider_reference=%s,duration_ms=%d,
-             code_hash=IF(%s='failed','',code_hash) WHERE id=%s AND send_state='pending'",
+             code_hash=IF(%s='failed' AND manual_actor=0,'',code_hash) WHERE id=%s AND send_state='pending'",
             $result->state, $result->code, $result->reference, $duration, $result->state, $id
         ));
         $row = $this->challenge($id);
@@ -474,6 +476,110 @@ final class Verification
         }
     }
 
+    public static function manualEnabled(): bool
+    {
+        return Lifecycle::ready() && Security::config()['manualVerification']===true;
+    }
+
+    public static function manualAllowed(): bool
+    {
+        return self::manualEnabled() && is_ssl() && current_user_can('manage_options') &&
+            current_user_can(self::MANUAL_CAPABILITY) && get_current_user_id()>0;
+    }
+
+    private function manualEligible(object $row,int $now): bool
+    {
+        return in_array($row->purpose,self::PURPOSES,true) &&
+            in_array($row->send_state,['accepted','uncertain','failed','pending'],true) &&
+            (int)$row->expires_at>$now && (int)$row->verified_at===0 &&
+            (int)$row->consumed_at===0 && (int)$row->attempts<(int)$row->max_attempts;
+    }
+
+    private function manualVersion(object $row): string
+    {
+        // Opaque optimistic-concurrency token, never the stored hash or flow.
+        return $this->digest('manual-version',$row->id,$row->reservation_id,$row->code_hash,(string)$row->manual_actor,$row->manual_revision);
+    }
+
+    /** Only the authorized native diagnostic page receives action versions. */
+    public function manualCandidates(array $ids): array
+    {
+        if(!self::manualAllowed() || !$ids){return [];}
+        global $wpdb;
+        $ids=array_values(array_filter($ids,static fn($id)=>is_string($id)&&preg_match('/\A[0-9a-f]{32}\z/D',$id)));
+        if(!$ids){return [];}
+        $table=Schema::table('challenges');
+        $old=$wpdb->suppress_errors(true);
+        try{
+            $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE id IN (".
+                implode(',',array_fill(0,count($ids),'%s')).")",...$ids));
+            if(!is_array($rows)||$wpdb->last_error!==''){throw new VerificationError('storage_unavailable');}
+        }finally{$wpdb->suppress_errors($old);}
+        $candidates=[];
+        foreach($rows as $row){
+            if($this->manualEligible($row,time())){
+                $candidates[$row->id]=['version'=>$this->manualVersion($row),'expires_at'=>(int)$row->expires_at];
+            }
+        }
+        return $candidates;
+    }
+
+    /** No secret is returned unless both the rotation and audit commit. */
+    private function manualTransaction(callable $operation): mixed
+    {
+        $connection=$this->connection();
+        $this->query('START TRANSACTION');
+        try{
+            $result=$operation();
+            if($this->connection()!==$connection){throw new VerificationError('storage_unavailable');}
+            $this->query('COMMIT');
+            if($this->connection()!==$connection){throw new VerificationError('storage_unavailable');}
+            return $result;
+        }catch(\Throwable $error){
+            try{$this->query('ROLLBACK');}catch(\Throwable $ignored){}
+            throw $error;
+        }
+    }
+
+    /** Issue a new code, not a disclosure of the previously sent OTP.
+     * Full mobile matching prevents operator confusion between masked rows;
+     * the operator's explicit attestation is the alternate ownership evidence.
+     * The existing signed browser flow still owns actual proof and account use.
+     */
+    public function issueManual(string $id,#[\SensitiveParameter] string $mobile,string $version,bool $confirmed): array
+    {
+        if(!self::manualAllowed()){throw new VerificationError('forbidden');}
+        if(!$confirmed){throw new VerificationError('confirmation_required');}
+        if(!preg_match('/\A[0-9a-f]{32}\z/D',$id)||!preg_match('/\A[0-9a-f]{64}\z/D',$version)){
+            throw new VerificationError('manual_unavailable');
+        }
+        try{$mobile=Mobile::normalize($mobile);}catch(\InvalidArgumentException $error){throw new VerificationError('invalid_mobile');}
+        $actor=get_current_user_id();
+        return $this->manualTransaction(function()use($id,$mobile,$version,$actor):array{
+            global $wpdb;
+            $row=$this->challenge($id,true);
+            $now=time();
+            if(!self::manualAllowed()){throw new VerificationError('forbidden');}
+            if(!$row || !$this->manualEligible($row,$now) || $row->mobile!==$mobile ||
+                !hash_equals($this->manualVersion($row),$version)){
+                throw new VerificationError('manual_unavailable');
+            }
+            // For an explicit reissue, avoid reproducing the last manual code.
+            do{
+                $code=str_pad((string)random_int(0,999999),6,'0',STR_PAD_LEFT);
+                $hash=$this->digest('manual-code',$id,$mobile,$row->purpose,$row->flow_hash,$code);
+            }while(hash_equals($row->code_hash,$hash));
+            $table=Schema::table('challenges');
+            $changed=$this->query($wpdb->prepare(
+                "UPDATE $table SET code_hash=%s,manual_actor=%d,manual_revision=%s WHERE id=%s AND code_hash=%s AND manual_actor=%d AND manual_revision=%s
+                 AND expires_at>%d AND verified_at=0 AND consumed_at=0 AND attempts<max_attempts",
+                $hash,$actor,bin2hex(random_bytes(16)),$id,$row->code_hash,(int)$row->manual_actor,$row->manual_revision,time()));
+            if($changed!==1){throw new VerificationError('manual_unavailable');}
+            Diagnostics::recordManual($row,$actor,'manual_code_issued',$now);
+            return ['request_id'=>$id,'code'=>$code,'expires_at'=>(int)$row->expires_at];
+        });
+    }
+
     /** OTP is single-use; proof is a separate random single-use continuation. */
     public function verify(string $id, string $purpose, #[\SensitiveParameter] string $flow, #[\SensitiveParameter] string $code): string
     {
@@ -481,31 +587,41 @@ final class Verification
         $this->validateContext($id, $purpose, $flow);
         $row = $this->challenge($id);
         $now = time();
+        $manual=(int)($row->manual_actor??0);
         if (!$row || !$this->matches($row, $purpose, $flow) || (int)$row->expires_at <= $now ||
             (int)$row->verified_at !== 0 || (int)$row->attempts >= (int)$row->max_attempts ||
-            $row->code_hash === '' || !in_array($row->send_state, ['accepted','uncertain','pending'], true)) {
+            $row->code_hash === '' || ($manual>0
+                ? (!self::manualEnabled() || !in_array($row->send_state,['accepted','uncertain','pending','failed'],true))
+                : !in_array($row->send_state, ['accepted','uncertain','pending'], true))) {
             throw new VerificationError('invalid_proof');
         }
         $this->reserveVerificationAttempt($row->mobile, $now);
         $code = Mobile::asciiDigits($code);
         $correct = preg_match('/\A[0-9]{6}\z/D', $code) &&
-            hash_equals($row->code_hash, $this->digest('code', $id, $row->mobile, $purpose, $flow, $code));
+            hash_equals($row->code_hash, $manual>0
+                ? $this->digest('manual-code',$id,$row->mobile,$purpose,$row->flow_hash,$code)
+                : $this->digest('code', $id, $row->mobile, $purpose, $flow, $code));
         $proof = bin2hex(random_bytes(32));
         $proofHash = $this->digest('proof', $id, $purpose, $flow, $proof);
         $table = Schema::table('challenges');
         $where = $wpdb->prepare(
-            " WHERE id=%s AND flow_hash=%s AND purpose=%s AND send_state IN ('accepted','uncertain','pending')
-              AND expires_at>%d AND verified_at=0 AND attempts<max_attempts AND code_hash=%s AND code_hash<>''",
-            $id, $row->flow_hash, $purpose, $now, $row->code_hash
+            " WHERE id=%s AND flow_hash=%s AND purpose=%s AND (send_state IN ('accepted','uncertain','pending') OR (send_state='failed' AND manual_actor>0))
+              AND expires_at>%d AND verified_at=0 AND attempts<max_attempts AND code_hash=%s AND code_hash<>'' AND manual_actor=%d AND manual_revision=%s",
+            $id, $row->flow_hash, $purpose, $now, $row->code_hash,$manual,$row->manual_revision
         );
         // A compare-and-set, not a read-modify-write attempt counter.
         if ($correct) {
             $expires = $now + $this->policy->proofLifetime;
-            $changed = $this->query($wpdb->prepare(
+            $sql = $wpdb->prepare(
                 "UPDATE `$table` SET attempts=attempts+1,verified_at=%d,proof_hash=%s,proof_expires_at=%d,
                  retire_at=GREATEST(retire_at,%d),code_hash=''",
                 $now, $proofHash, $expires, $expires
-            ) . $where);
+            ) . $where;
+            $changed=$manual>0 ? $this->manualTransaction(function()use($sql,$row,$manual,$now):int{
+                $changed=$this->query($sql);
+                if($changed===1){Diagnostics::recordManual($row,$manual,'manual_code_verified',$now);}
+                return $changed;
+            }) : $this->query($sql);
             if ($changed === 1) {
                 return $proof;
             }

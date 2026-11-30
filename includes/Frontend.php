@@ -185,6 +185,7 @@ final class Frontend
             'send' => __('Get verification code', 'ach-wp-accounts'),
             'challenge_required'=>__('Complete the security check before requesting a code.','ach-wp-accounts'),
             'challenge_work'=>__('Checking your browser…','ach-wp-accounts'),
+            'manual_delivery_failed'=>__('SMS could not be sent. If support provides a verification code, enter it here, or request another message.','ach-wp-accounts'),
             'challenge_expired'=>__('Security check expired. Please start again.','ach-wp-accounts'),
             'challenge_wrong_answer'=>__('The answer is incorrect. Please try again.','ach-wp-accounts'),
             'challenge_answer_required'=>__('Enter the answer to the security question.','ach-wp-accounts'),

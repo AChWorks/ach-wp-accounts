@@ -781,7 +781,7 @@
             phase = 'code';
             expiresAt = Date.now() + Math.max(0, Number(result.expires_in) || 0) * 1000;
             resendAt = Date.now() + Math.max(0, Number(result.retry_after) || 0) * 1000;
-            if (result.state === 'failed') phase = 'failed';
+            if (result.state === 'failed' && result.manual_available !== true) phase = 'failed';
             hideMethods();
             if(surface==='profile')get('cancel-profile').hidden=false;
             setField(get('mobile-field'), mobile, false);
@@ -800,7 +800,7 @@
             submit.textContent = checkout ? strings.verify_pay : purpose==='password_reset'?strings.reset_code:strings.continue;
             edit.hidden = purpose === 'step_up';
             resend.hidden = false;
-            if (result.state === 'failed') announce(strings.failed, 'error');
+            if (result.state === 'failed') announce(result.manual_available===true?strings.manual_delivery_failed:strings.failed, 'error');
             else if (result.state === 'uncertain') announce(strings.uncertain, 'warning');
             else announce('');
             stopTimer();
