@@ -1,5 +1,6 @@
 <?php
 use ACh\WPAccounts\Mobile;
+use ACh\WPAccounts\{AccountFlow,Lifecycle,Security,Settings};
 use ACh\WPAccounts\Schema;
 use ACh\WPAccounts\MobileCodeDelivery;
 use ACh\WPAccounts\SendResult;
@@ -24,6 +25,7 @@ if (!is_plugin_active('ach-wp-accounts/ach-wp-accounts.php')) {
     }
 }
 require_once WP_PLUGIN_DIR . '/ach-wp-accounts/ach-wp-accounts.php';
+require_once __DIR__.'/local-challenge-fixture.php';
 
 final class FixtureSender implements MobileCodeDelivery
 {
@@ -120,9 +122,37 @@ function race(array $jobs): array
     }
 }
 
+/** Flush only the runner's disposable external cache, never a shared cache.
+ * Observe presence before and absence in a fresh PHP process afterwards. */
+function fixtureCacheSnapshot(bool $evict):array
+{
+    global $dir,$wp_object_cache;
+    check(defined('WP_REDIS_PATH') && WP_REDIS_PATH===$dir.'/cache.sock' &&
+        wp_using_ext_object_cache() && $wp_object_cache->redis_status(),'Not the connected disposable Redis fixture');
+    $probe=wp_cache_get('eviction-probe','ach-wpa-fixture',false,$found);
+    $snapshot=['found'=>$found,'probe'=>$probe,'schema'=>(int)get_option(Lifecycle::VERSION_OPTION),
+        'ready'=>Lifecycle::ready(),'legacy_until'=>Lifecycle::legacyLimitsUntil(),
+        'revision'=>Settings::current()['revision'],'policy'=>Settings::current()['verification'],
+        'mode'=>Security::config()['mode']];
+    if($evict){check($found && wp_cache_flush(),'Persistent fixture cache was not flushed');}
+    return $snapshot;
+}
+function evictFixtureCache():void
+{
+    if(!wp_using_ext_object_cache()){return;}
+    $marker=requestId();
+    check(wp_cache_set('eviction-probe',$marker,'ach-wpa-fixture',60),'Cache probe could not be warmed');
+    $before=race([['action'=>'cache_evict']])[0]['value'];
+    check($before['found'] && $before['probe']===$marker,'Fresh process did not see warmed Redis probe');
+    $after=race([['action'=>'cache_snapshot']])[0]['value'];
+    check(!$after['found'],'Persistent cache probe survived eviction');
+    unset($before['found'],$before['probe'],$after['found'],$after['probe']);
+    check($before===$after && $after['ready'],'Saved policy or installed schema changed after eviction');
+}
+
 if (($argv[1] ?? '') === 'worker') {
     $job = json_decode($argv[4], true, 512, JSON_THROW_ON_ERROR);
-    $service = new Verification(new VerificationPolicy(...($job['policy'] ?? [])));
+    $service = new Verification(!empty($job['saved_policy'])?Settings::policy():new VerificationPolicy(...($job['policy'] ?? [])));
     touch($argv[2] . '/ready-' . $argv[3]);
     $deadline = microtime(true) + 20;
     while (!is_file($argv[2] . '/go')) {
@@ -132,6 +162,10 @@ if (($argv[1] ?? '') === 'worker') {
     try {
         $value = match ($job['action']) {
             'issue' => $service->issue($job['id'], $job['mobile'], $job['purpose'], $job['flow'], $job['network'], new FixtureSender($job['file'])),
+            'account_issue' => (new AccountFlow($service))->issue(
+                $job['browser'],$job['ticket'],$job['network'],new FixtureSender($job['file'],$job['state']??'accepted'),$job['token']??''),
+            'cache_snapshot' => fixtureCacheSnapshot(false),
+            'cache_evict' => fixtureCacheSnapshot(true),
             'verify' => $service->verify($job['id'], $job['purpose'], $job['flow'], $job['code']),
             'consume' => $service->consume($job['id'], $job['purpose'], $job['flow'], $job['proof']),
             'identity' => $GLOBALS['wpdb']->query($GLOBALS['wpdb']->prepare(
@@ -217,6 +251,63 @@ check(count(array_filter($results, static fn ($r) => $r['ok'])) === 2, 'Concurre
 check(count(file($file)) === 2, 'Site budget send count mismatch');
 echo "PASS: concurrent site quota\n";
 
+// Two-stage AccountFlow uses real local work verification and independent PHP
+// connections. An uncertain provider result must not cause a duplicate send.
+// Reserve distinct tickets before the quota is exhausted; then race them.
+resetFixture();
+$oldSettings=Settings::current();
+$admin=get_user_by('login','fixture_admin');
+wp_set_current_user($admin->ID);
+update_option(Settings::OPTION,Settings::defaults(),false);
+Settings::update(['verification'=>['siteHourly'=>2,'siteDaily'=>2,'siteThirtyDay'=>2],
+    'security'=>['mode'=>'emergency','challengeProvider'=>'local','localWorkBits'=>10]],
+    Settings::read()['revision']);
+wp_set_current_user(0);
+$challengeService=new Verification(Settings::policy());
+$challengeFlow=new AccountFlow($challengeService);
+$jobs=[];
+$file="$dir/challenged-race";
+for($i=0;$i<4;$i++){
+    $browser=flowId();
+    $ticket=$challengeFlow->start($browser,'0912345678'.$i,'login','wp');
+    $network='192.0.2.'.($i+1);
+    $result=$challengeFlow->issue($browser,$ticket,$network,new FixtureSender($file));
+    check($result['state']==='challenge_required'&&!file_exists($file),'Premature challenged send');
+    $jobs[]=['action'=>'account_issue','saved_policy'=>true,'browser'=>$browser,'ticket'=>$ticket,
+        'network'=>$network,'token'=>fixtureLocalProof($result),'file'=>$file];
+}
+$first=array_replace($jobs[0],['state'=>'uncertain']);
+$results=race(array_fill(0,4,$first));
+check(count(array_filter($results,static fn($r)=>$r['ok']&&$r['value']['state']==='uncertain'))===4 &&
+    count(file($file))===1,'Concurrent challenged replay duplicated or lost uncertain dispatch');
+$usage=$challengeService->usageSnapshot();
+foreach(['last_hour','last_24_hours','last_30_days'] as $window){
+    check($usage[$window]===1,'Initial challenged reservation missing from '.$window);
+}
+evictFixtureCache();
+$replay=array_replace($first,['token'=>'']);
+$results=race(array_fill(0,2,$replay));
+check(count(array_filter($results,static fn($r)=>$r['ok']&&$r['value']['state']==='uncertain'))===2 &&
+    count(file($file))===1,'Challenged replay changed after cache eviction');
+$results=race(array_slice($jobs,1));
+check(count(array_filter($results,static fn($r)=>$r['ok']&&$r['value']['state']==='accepted'))===1 &&
+    count(array_filter($results,static fn($r)=>!$r['ok']&&$r['error']==='rate_limited'))===2 &&
+    count(file($file))===2,'Concurrent challenged requests bypassed durable remaining quota');
+evictFixtureCache();
+$usage=$challengeService->usageSnapshot();
+foreach(['last_hour','last_24_hours','last_30_days'] as $window){
+    check($usage[$window]===2,'Durable reservation count changed in '.$window);
+}
+$newBrowser=flowId();
+$newTicket=$challengeFlow->start($newBrowser,'09123456789','login','wp');
+$result=race([['action'=>'account_issue','saved_policy'=>true,'browser'=>$newBrowser,
+    'ticket'=>$newTicket,'network'=>'192.0.2.9','file'=>$file]])[0];
+check(!$result['ok']&&$result['error']==='rate_limited'&&count(file($file))===2,'Exhausted allowance reset');
+update_option(Settings::OPTION,$oldSettings,false);
+echo "PASS: concurrent two-stage challenged replay, uncertain dispatch and competing budgets\n";
+if(wp_using_ext_object_cache()){echo "PASS: real Redis eviction, cross-process saved policy, challenged replay and durable spend\n";}
+
+
 // The rolling budget remains authoritative independent of challenge history
 // and the UTC clock-hour boundary. Move only fixture ledger timestamps.
 resetFixture();
@@ -244,6 +335,12 @@ $wpdb->query("DELETE FROM $challengeTable");
 $wpdb->query($wpdb->prepare("UPDATE $limits SET occurred_at=%d,bucket_key=SHA2(CONCAT(bucket_key,'aged'),256) WHERE scope_key=%s",time()-172800,$siteScope));
 denied(fn()=> $monthPolicy->issue(requestId(),'09123456783','login',flowId(),'192.0.2.3',new FixtureSender($file)),'rate_limited');
 check(count(file($file))===2,'Long-period budget ignored attempted dispatches');
+if(wp_using_ext_object_cache()){
+    evictFixtureCache();
+    $result=race([array_replace($job,['id'=>requestId(),'mobile'=>'09123456783','network'=>'192.0.2.3',
+        'file'=>$file,'policy'=>['siteThirtyDay'=>2]])])[0];
+    check(!$result['ok']&&$result['error']==='rate_limited'&&count(file($file))===2,'Redis eviction reset monthly allowance');
+}
 $wpdb->query($wpdb->prepare("UPDATE $limits SET occurred_at=%d WHERE scope_key=%s",time()-30*86400-1,$siteScope));
 $monthPolicy->issue(requestId(),'09123456783','login',flowId(),'192.0.2.3',new FixtureSender($file));
 check(count(file($file))===3,'Long-period allowance did not recover');
@@ -255,6 +352,12 @@ $dailyPolicy = new Verification(new VerificationPolicy(siteDaily:1));
 $dailyPolicy->issue(requestId(),'09123456781','login',flowId(),'192.0.2.1',new FixtureSender($file));
 $wpdb->query($wpdb->prepare("UPDATE $limits SET occurred_at=%d,bucket_key=SHA2(CONCAT(bucket_key,'aged'),256) WHERE scope_key=%s",time()-7200,$siteScope));
 denied(fn()=> $dailyPolicy->issue(requestId(),'09123456782','login',flowId(),'192.0.2.2',new FixtureSender($file)),'rate_limited');
+if(wp_using_ext_object_cache()){
+    evictFixtureCache();
+    $result=race([array_replace($job,['id'=>requestId(),'mobile'=>'09123456782','network'=>'192.0.2.2',
+        'file'=>$file,'policy'=>['siteDaily'=>1]])])[0];
+    check(!$result['ok']&&$result['error']==='rate_limited'&&count(file($file))===1,'Redis eviction reset daily allowance');
+}
 $wpdb->query($wpdb->prepare("UPDATE $limits SET occurred_at=%d WHERE scope_key=%s",time()-86401,$siteScope));
 $dailyPolicy->issue(requestId(),'09123456782','login',flowId(),'192.0.2.2',new FixtureSender($file));
 check(count(file($file))===2,'Daily rolling budget boundary failed');
@@ -299,6 +402,13 @@ check((int)$wpdb->get_var($wpdb->prepare("SELECT hits FROM $limits WHERE bucket_
 $legacyPolicy = new Verification(new VerificationPolicy(siteDaily:2));
 denied(fn()=> $legacyPolicy->issue(requestId(),'09123456783','login',flowId(),'192.0.2.3',new FixtureSender($file)),'rate_limited');
 check(!file_exists($file),'Legacy cap reset during upgrade');
+if(wp_using_ext_object_cache()){
+    evictFixtureCache();
+    $result=race([array_replace($job,['id'=>requestId(),'mobile'=>'09123456783','network'=>'192.0.2.3',
+        'file'=>$file,'policy'=>['siteDaily'=>2]])])[0];
+    check(!$result['ok']&&$result['error']==='rate_limited'&&!file_exists($file),'Redis eviction reset legacy transition allowance');
+    echo "PASS: daily/monthly allowances and v1 upgrade transition survive real Redis eviction\n";
+}
 delete_option('ach_wp_accounts_legacy_limits_until');
 echo "PASS: v1 quota migration preserves existing fixed-window spend\n";
 

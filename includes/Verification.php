@@ -246,14 +246,19 @@ final class Verification
             if ($security['mode']!=='off' && !$challengePassed) {
                 $browserRisk=$browserHits >= $security['browserHourly'] &&
                     $this->rollingCount($browserScope,$now,$security['browserRecentSeconds'])>0;
-                $pressure=$siteHits*100 >= $this->policy->siteHourly*$security['pressurePercent'];
-                $networkPressure=$networkHits*100 >= $this->policy->networkHourly*$security['pressurePercent'];
-                // IP volume alone is not suspicion. Site pressure plus local
-                // network concentration or unusually low mature verification
-                // ratio is sufficient only in adaptive mode.
+                $threshold=$security['pressurePercent'];
+                $hourPressure=$siteHits*100 >= $this->policy->siteHourly*$threshold;
+                $budgetPressure=$hourPressure || $dayHits*100 >= $this->policy->siteDaily*$threshold ||
+                    ($this->policy->siteThirtyDay>0 && $monthHits*100 >= $this->policy->siteThirtyDay*$threshold);
+                $networkPressure=$networkHits*100 >= $this->policy->networkHourly*$threshold;
+                // A long-window budget can be under pressure without a
+                // current burst. Assess mature outcomes then, but do not
+                // combine historic consumption with IP volume alone: that
+                // would disproportionately challenge healthy shared NATs.
                 $risk=$security['mode']==='emergency' || $browserRisk || ($security['honeypot'] && $honeypot) ||
-                    ($pressure && ($networkPressure || $this->rollingCount($site,$now,300)*100 >= $this->policy->siteHourly*$security['pressurePercent'] ||
-                        $this->lowVerification($now,$security)));
+                    ($hourPressure && ($networkPressure ||
+                        $this->rollingCount($site,$now,300)*100 >= $this->policy->siteHourly*$threshold)) ||
+                    ($budgetPressure && $this->lowVerification($now,$security));
                 if ($risk) {
                     throw new VerificationError('challenge_required','adaptive');
                 }
@@ -279,16 +284,25 @@ final class Verification
     {
         global $wpdb;
         $table=Schema::table('challenges');
-        // Mature successful/uncertain customer reservations only. Nonlocking
-        // heuristic; never use this snapshot as an accounting invariant.
+        // Mature accepted/uncertain customer reservations only, within the
+        // existing indexed one-hour cohort. Distinct recipient outcomes
+        // prevent repeated successes to a few numbers from masking a broad
+        // set of unverified recipients. Aggregate only; persist no new PII
+        // or counters. Nonlocking heuristic, never a budget invariant.
         $row=$this->row($wpdb->prepare(
-            "SELECT COUNT(*) AS total, COALESCE(SUM(verified_at>0),0) AS verified
+            "SELECT COUNT(*) AS total, COALESCE(SUM(verified_at>0),0) AS verified,
+                    COUNT(DISTINCT mobile) AS recipients,
+                    COUNT(DISTINCT CASE WHEN verified_at>0 THEN mobile END) AS verified_recipients
              FROM $table WHERE created_at>%d AND created_at<=%d
              AND purpose IN ('login','link','step_up','password_reset') AND send_state IN ('accepted','uncertain')",
             $now-3600,$now-600
         ));
-        return $row && (int)$row->total >= $security['minSample'] &&
-            (int)$row->verified*100 < (int)$row->total*$security['minVerifiedPercent'];
+        if(!$row){return false;}
+        foreach([[$row->total,$row->verified],[$row->recipients,$row->verified_recipients]] as [$sample,$verified]){
+            if((int)$sample >= $security['minSample'] &&
+                (int)$verified*100 < (int)$sample*$security['minVerifiedPercent']){return true;}
+        }
+        return false;
     }
 
     private static function siteScope(): string

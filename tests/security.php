@@ -24,9 +24,10 @@ function secError(callable $fn,string $code):void {
 }
 final class SecurityFixtureSender implements MobileCodeDelivery {
     public int $calls=0;
+    public string $lastCode="";
     public function id():string{return 'fixture';}
     public function send(string $mobile,string $code,string $purpose):SendResult{
-        ++$this->calls;return new SendResult('accepted','fixture','1');
+        ++$this->calls;$this->lastCode=$code;return new SendResult('accepted','fixture','1');
     }
 }
 function secReset():void {
@@ -108,20 +109,7 @@ $other=secTicket($flow,$a,'09123456784');
 secError(fn()=>$flow->issue($a,$other,'192.0.2.1',$sender,'fixture-token'),'challenge_invalid');
 echo "PASS: adaptive challenge, ordinary/shared-NAT flow, hostname/action/ticket binding, outage, exact replay\n";
 
-// The local fixture computes a valid proof of work at the configured
-// difficulty. No external HTTP request is expected for any local path.
-function localProof(array $challenge,?array $other=null):string{
-    $bits=$challenge['bits'];$bytes=intdiv($bits,8);$rest=$bits%8;
-    $valid=static function(string $seed,int $nonce)use($bytes,$rest):bool{
-        $digest=hash('sha256',$seed.':'.$nonce,true);
-        return substr($digest,0,$bytes)===str_repeat("\0",$bytes) && (!$rest || (ord($digest[$bytes])>>(8-$rest))===0);
-    };
-    for($nonce=0;;$nonce++){
-        if($valid($challenge['seed'],$nonce)&&(!$other||!$valid($other['seed'],$nonce))){
-            return 'local:'.$nonce.':'.(isset($challenge['question'])?array_sum($challenge['question']):'');
-        }
-    }
-}
+require_once __DIR__.'/local-challenge-fixture.php';
 secReset();$sender=new SecurityFixtureSender();
 secConfig(['mode'=>'adaptive','browserHourly'=>1,'browserRecentSeconds'=>300,'localWorkBits'=>10]);
 $calls=$vendorCalls;
@@ -134,7 +122,7 @@ secCheck($sender->calls===2,'Local challenge blocked ordinary independent browse
 $other=secTicket($flow,$a,'09123456784');
 $otherLocal=$flow->issue($a,$other,'192.0.2.1',$sender);
 secCheck($local['seed']!==$otherLocal['seed'],'Work challenge not ticket-bound');
-$proof=localProof($local,$otherLocal);
+$proof=fixtureLocalProof($local,$otherLocal);
 secError(fn()=>$flow->issue($a,$t,'192.0.2.1',$sender,preg_replace('/:[0-9]+$/',':99',$proof)),'challenge_invalid');
 secError(fn()=>$flow->issue($a,$other,'192.0.2.1',$sender,$proof),'challenge_invalid');
 secCheck($sender->calls===2,'Invalid local work dispatched SMS');
@@ -153,9 +141,72 @@ secConfig(['mode'=>'emergency','localWorkBits'=>10,'localHumanCheck'=>false]);
 $t=secTicket($flow,$a,'09123456781');
 $local=$flow->issue($a,$t,'192.0.2.1',$sender);
 secCheck($local['provider']==='local' && !isset($local['question']) && $sender->calls===0,'Local emergency work-only mode failed');
-secCheck($flow->issue($a,$t,'192.0.2.1',$sender,localProof($local))['state']==='accepted','Local emergency did not accept valid work');
+secCheck($flow->issue($a,$t,'192.0.2.1',$sender,fixtureLocalProof($local))['state']==='accepted','Local emergency did not accept valid work');
 secCheck($vendorCalls===$calls,'Local emergency contacted vendor');
 echo "PASS: local adaptive and emergency challenge, optional question/honeypot, ticket binding, invalid proof, replay and no vendor calls\n";
+// Exercise actual reservations and verification outcomes, aging only fixture
+// rows to distinguish recent mature evidence from longer-window spend.
+// Retain the same site ledger; no synthetic customer account is created.
+function secMatureCohort(array $entries,int $age,SecurityFixtureSender $sender):void{
+    global $wpdb;
+    $service=new Verification(new VerificationPolicy(cooldown:1,mobileHourly:20,networkHourly:100,siteHourly:100,siteDaily:100));
+    $limits=Schema::table('limits');$challenges=Schema::table('challenges');
+    $at=time()-$age;
+    foreach($entries as [$mobile,$verified]){
+        $normalized=\ACh\WPAccounts\Mobile::normalize($mobile);
+        // Repeated successful sends represent separate elapsed cooldowns.
+        $key=hash_hmac('sha256',"cooldown\0".$normalized,wp_salt('auth'));
+        secCheck($wpdb->update($limits,['next_at'=>time()-1],['bucket_key'=>$key])!==false,'Fixture cooldown aging failed');
+        $id=bin2hex(random_bytes(16));$flowId=bin2hex(random_bytes(32));
+        $service->issue($id,$mobile,'login',$flowId,'192.0.2.1',$sender);
+        if($verified){$service->verify($id,'login',$flowId,$sender->lastCode);}
+        secCheck($wpdb->update($challenges,['created_at'=>$at,'verified_at'=>$verified?$at+1:0],['id'=>$id])===1,'Fixture challenge aging failed');
+    }
+    // Per-second rolling entries age together with the challenge cohort.
+    // Preserve the actual retention duration for each accounting scope.
+    secCheck($wpdb->query($wpdb->prepare("UPDATE $limits SET retire_at=%d+(retire_at-occurred_at),occurred_at=%d,
+        bucket_key=SHA2(CONCAT(bucket_key,'cohort',%d),256)
+        WHERE scope_key<>'' AND occurred_at>%d",$at,$at,$age,time()-60))!==false,'Fixture ledger aging failed');
+}
+$healthy=[['09123456781',true],['09123456782',true]];
+$unverified=[['09123456781',false],['09123456782',false]];
+$older=[['09123456785',true],['09123456786',true]];
+// New browsers and networks, with an hourly allowance far from pressure.
+// A mature failed-verification cohort must matter when day/month is pressured.
+foreach([
+    ['daily',7200,8,0,$unverified,true,'192.0.2.9'],
+    ['healthy shared NAT',7200,8,0,$healthy,false,'192.0.2.1'],
+    ['monthly',172800,100,8,$unverified,true,'192.0.2.9'],
+    ['monthly disabled',172800,100,0,$unverified,false,'192.0.2.9'],
+] as [$label,$age,$daily,$monthly,$mature,$challengeExpected,$network]){
+    secReset();$sender=new SecurityFixtureSender();
+    secConfig(['mode'=>'adaptive','pressurePercent'=>50,'minSample'=>2,'minVerifiedPercent'=>50,'localWorkBits'=>10]);
+    secMatureCohort($older,$age,$sender);secMatureCohort($mature,1200,$sender);
+    $candidate=new AccountFlow(new Verification(new VerificationPolicy(networkHourly:4,siteHourly:100,siteDaily:$daily,siteThirtyDay:$monthly)));
+    $beforeCalls=$sender->calls;
+    $result=$candidate->issue($b,secTicket($candidate,$b,'09123456789'),$network,$sender);
+    secCheck($result['state']===($challengeExpected?'challenge_required':'accepted') &&
+        $sender->calls===$beforeCalls+($challengeExpected?0:1),'Incorrect long-window risk: '.$label);
+}
+// A heavily retried but successful recipient can mask numerous unverified
+// distinct recipients in the per-dispatch ratio. Both denominators matter.
+secReset();$sender=new SecurityFixtureSender();
+secConfig(['mode'=>'adaptive','pressurePercent'=>50,'minSample'=>4,'minVerifiedPercent'=>50,'localWorkBits'=>10]);
+$diverse=array_merge(array_fill(0,5,['09123456781',true]),[
+    ['09123456782',false],['09123456783',false],['09123456784',false],
+]);
+secMatureCohort($diverse,1200,$sender);
+$diversityFlow=new AccountFlow(new Verification(new VerificationPolicy(networkHourly:20,siteHourly:100,siteDaily:16)));
+$result=$diversityFlow->issue($b,secTicket($diversityFlow,$b,'09123456789'),'192.0.2.9',$sender);
+secCheck($result['state']==='challenge_required' && $sender->calls===8,'Recipient diversity masked by repeated successful sends');
+// A small sample of unverified recipients is not sufficient by itself.
+secReset();$sender=new SecurityFixtureSender();
+secMatureCohort([['09123456781',false],['09123456782',false]],1200,$sender);
+$smallSample=new AccountFlow(new Verification(new VerificationPolicy(networkHourly:20,siteHourly:100,siteDaily:4)));
+secCheck($smallSample->issue($b,secTicket($smallSample,$b,'09123456789'),'192.0.2.9',$sender)['state']==='accepted',
+    'Insufficient mature sample escalated by itself');
+echo "PASS: daily/30-day pressure, recipient diversity, mature sample and healthy shared NAT\n";
+
 secReset();$sender=new SecurityFixtureSender();
 secConfig($keys+['mode'=>'adaptive','pressurePercent'=>50]);
 $small=new AccountFlow(new Verification(new VerificationPolicy(siteHourly:4)));
