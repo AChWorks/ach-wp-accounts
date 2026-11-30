@@ -112,8 +112,12 @@ final class Abilities
         ] + array_fill_keys(['mobileHourly','networkHourly','siteHourly','siteDaily'], self::integer(1, 4294967295));
         $security=[
             'mode'=>self::enum(['off','adaptive','emergency']),
+            'challengeProvider'=>self::enum(['local','turnstile']),
+            'localWorkBits'=>self::integer(10,18),
+            'localHumanCheck'=>['type'=>'boolean'],
+            'honeypot'=>['type'=>'boolean'],
             'browserHourly'=>self::integer(1,4294967295),
-            'progressiveCooldown'=>self::integer(1,3600),
+            'browserRecentSeconds'=>self::integer(1,3600),
             'pressurePercent'=>self::integer(1,100),
             'minSample'=>self::integer(1,4294967295),
             'minVerifiedPercent'=>self::integer(0,100),

@@ -47,7 +47,8 @@ final class AccountFlow
         string $context,
         #[\SensitiveParameter] string $password = '',
         string $login = '',
-        string $contactEmail = ''
+        string $contactEmail = '',
+        bool $honeypot = false
     ): string {
         $mobile = Mobile::normalize($mobile);
         if (!in_array($context, ['wp','account','checkout'], true)) {
@@ -102,6 +103,7 @@ final class AccountFlow
             'target' => self::snapshot($target, $id, 'target'),
             'expires' => time() + 600 + $this->verification->codeLifetime(),
             'native_first_binding' => $nativeFirstBinding,
+            'honeypot' => $honeypot,
             'recovery_user' => $recovery?->ID ?? 0,
             'recovery_credential' => $recovery ? self::recoveryCredential($recovery) : '',
             'recovery_email_identifier' => $recovery && is_email($login) && strcasecmp($recovery->user_login,$login)!==0,
@@ -212,9 +214,10 @@ final class AccountFlow
         $revision = $target && (int)$target->user_id > 0 &&
             ($data['purpose'] !== 'link' || (int)$target->user_id === get_current_user_id()) ? $target->revision : '';
         $security=Security::config();
+        $flow=self::challengeFlow($ticket,$browser);
         $issue=fn(bool $passed)=>$this->verification->issue(
-            $data['id'],$data['mobile'],$data['purpose'],self::challengeFlow($ticket,$browser),
-            $network,$sender,$revision,$browser,$passed,$security
+            $data['id'],$data['mobile'],$data['purpose'],$flow,
+            $network,$sender,$revision,$browser,$passed,$security,(bool)($data['honeypot']??false)
         );
         try {
             return $issue(false);
@@ -222,9 +225,13 @@ final class AccountFlow
             if ($error->getMessage()!=='challenge_required') { throw $error; }
             Diagnostics::accountFailure('challenge_required','issue');
             if ($challengeToken==='') {
-                return ['state'=>'challenge_required','sitekey'=>$security['siteKey'],'binding'=>$data['id']];
+                return Security::challenge($security,$data['id'],$flow)+['expires_in'=>max(0,$data['expires']-time()-$this->verification->codeLifetime())];
             }
-            Security::verifyChallenge($security,$challengeToken,$data['id']);
+            if ($security['challengeProvider']==='local') {
+                Security::verifyLocal($security,$challengeToken,$data['id'],$flow);
+            } else {
+                Security::verifyChallenge($security,$challengeToken,$data['id']);
+            }
             // Recheck live durable spend and identity after the external
             // validation. Exact replay has already returned without Siteverify.
             $fresh=self::open($browser,$ticket);

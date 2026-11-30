@@ -84,7 +84,7 @@ final class Diagnostics
             // One row per operation/error/minute, including allowlisted
             // non-identifying quota scope. Never expose it to public callers.
             if ($code==='rate_limited' && in_array($limitScope,[
-                'mobile_cooldown','mobile_hour','network_hour','site_hour','site_day','site_thirty_day','browser_cooldown'
+                'mobile_cooldown','mobile_hour','network_hour','site_hour','site_day','site_thirty_day'
             ],true)) {
                 $code .= ':' . $limitScope;
             }

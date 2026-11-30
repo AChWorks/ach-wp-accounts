@@ -266,9 +266,10 @@ final class Admin
                 }
                 break;
             case 'security':
-                $patch['security']=['mode'=>self::str($post,'mode'),'siteKey'=>trim(self::str($post,'siteKey')),
+                $patch['security']=['mode'=>self::str($post,'mode'),'challengeProvider'=>self::str($post,'challengeProvider'),
+                    'localHumanCheck'=>self::boolean($post,'localHumanCheck'),'honeypot'=>self::boolean($post,'honeypot'),'siteKey'=>trim(self::str($post,'siteKey')),
                     'trustedProxies'=>array_values(array_filter(array_map('trim',preg_split('/\r\n|\r|\n/',self::str($post,'trustedProxies'))),static fn($v)=>$v!==''))];
-                foreach (['browserHourly','progressiveCooldown','pressurePercent','minSample','minVerifiedPercent'] as $key) {
+                foreach (['localWorkBits','browserHourly','browserRecentSeconds','pressurePercent','minSample','minVerifiedPercent'] as $key) {
                     $patch['security'][$key]=self::integer($post,$key);
                 }
                 $secret=trim(self::str($post,'turnstile_secret'));
@@ -360,7 +361,7 @@ final class Admin
         $safe = [];
         foreach (['ach_action','revision','provider','selected_provider',...Settings::booleanKeys(),'first_name','last_name','logo_mode','logo_id','font_id','accent','background','radius','reset_appearance',
             'codeLifetime','cooldown','mobileHourly','networkHourly','siteHourly','siteDaily','verifyHourly','siteThirtyDay',
-            'mode','siteKey','browserHourly','progressiveCooldown','pressurePercent','minSample','minVerifiedPercent','emailAlerts','alertPercent','creditWarning','monitorCredit','trustedProxies',
+            'mode','challengeProvider','localWorkBits','localHumanCheck','honeypot','siteKey','browserHourly','browserRecentSeconds','pressurePercent','minSample','minVerifiedPercent','emailAlerts','alertPercent','creditWarning','monitorCredit','trustedProxies',
             'diagnostics_retention_hours','purpose','request_id'] as $key) {
             if (is_string($post[$key] ?? null)) {
                 $safe[$key] = $post[$key];

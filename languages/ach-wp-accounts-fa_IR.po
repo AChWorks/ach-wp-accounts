@@ -4,6 +4,9 @@ msgstr "Project-Id-Version: ACh WP Accounts\nLanguage: fa_IR\nMIME-Version: 1.0\
 msgid "%s — Sign in"
 msgstr "%s — ورود"
 
+msgid "A browser above its hourly threshold is challenged if it also sent recently."
+msgstr "مرورگری که از آستانهٔ ساعتی گذشته باشد، در صورت ارسال اخیر نیز بررسی می‌شود."
+
 msgid "A confirmed email remains on the account when enrollment is disabled."
 msgstr "با غیرفعال شدن امکان افزودن ایمیل، ایمیل تأییدشده قبلی در حساب باقی می‌ماند."
 
@@ -112,8 +115,14 @@ msgstr "بازه مجاز: ۱ تا ۱۶۸ ساعت."
 msgid "An existing account uses this email address. Recover that account before creating another account."
 msgstr "حسابی با این ایمیل وجود دارد. برای جلوگیری از ساخت حساب تکراری، ابتدا حساب فعلی خود را بازیابی کنید."
 
+msgid "Answer the security question"
+msgstr "پاسخ سؤال امنیتی"
+
 msgid "Appearance"
 msgstr "ظاهر"
+
+msgid "Ask a simple question in local challenges"
+msgstr "پرسیدن سؤال ساده در بررسی امنیتی داخلی"
 
 msgid "Attempts exhausted"
 msgstr "سقف تلاش تکمیل شده"
@@ -175,6 +184,9 @@ msgstr "لینک تأیید را در ایمیل خود بررسی کنید. ا�
 msgid "Check your email to complete registration."
 msgstr "برای تکمیل ثبت‌نام ایمیل خود را بررسی کنید."
 
+msgid "Checking your browser…"
+msgstr "در حال بررسی مرورگر…"
+
 msgid "Checking…"
 msgstr "در حال بررسی…"
 
@@ -208,8 +220,8 @@ msgstr "پیش از دریافت کد، بررسی امنیتی را کامل ک
 msgid "Complete your account details"
 msgstr "تکمیل اطلاعات حساب"
 
-msgid "Configure Turnstile keys before enabling emergency protection."
-msgstr "پیش از فعال‌سازی حفاظت اضطراری، کلیدهای Turnstile را تنظیم کنید."
+msgid "Configure Turnstile keys before selecting Turnstile protection."
+msgstr "قبل از انتخاب حفاظت Turnstile، کلیدهای آن را تنظیم کنید."
 
 msgid "Configure provider"
 msgstr "پیکربندی ارائه‌دهنده"
@@ -385,6 +397,9 @@ msgstr "پیش از پرداخت شماره موبایل معتبری وارد �
 msgid "Enter one value per line in the provider template order. Include {code} where the verification code belongs."
 msgstr "هر مقدار را مطابق ترتیب الگوی ارائه‌دهنده در یک خط وارد کنید. در محل کد تأیید از {code} استفاده کنید."
 
+msgid "Enter the answer to the security question."
+msgstr "پاسخ سؤال امنیتی را وارد کنید."
+
 msgid "Enter the code sent to your mobile number."
 msgstr "کد ارسال‌شده به شماره موبایل خود را وارد کنید."
 
@@ -441,6 +456,9 @@ msgstr "دریافت کد تأیید"
 
 msgid "Hide password"
 msgstr "پنهان کردن رمز عبور"
+
+msgid "Higher values require more browser computation. Test on slower devices before increasing."
+msgstr "مقادیر بالاتر به پردازش بیشتری در مرورگر نیاز دارند. قبل از افزایش، روی دستگاه‌های کندتر آزمایش کنید."
 
 msgid "History unavailable"
 msgstr "تاریخچه در دسترس نیست"
@@ -514,8 +532,17 @@ msgstr "اتصال یا تغییر شماره موبایل"
 msgid "Loading settings…"
 msgstr "در حال بارگذاری تنظیمات…"
 
+msgid "Local (no external service)"
+msgstr "داخلی (بدون سرویس خارجی)"
+
 msgid "Local font attachment ID"
 msgstr "شناسه رسانه فونت محلی"
+
+msgid "Local protection uses browser work and an optional simple question. It raises automation cost but cannot prove that a visitor is human."
+msgstr "حفاظت داخلی از پردازش مرورگر و یک سؤال سادهٔ اختیاری استفاده می‌کند. این روش هزینهٔ خودکارسازی را افزایش می‌دهد، اما انسان بودن کاربر را تضمین نمی‌کند."
+
+msgid "Local work difficulty (10–18)"
+msgstr "سختی پردازش داخلی (۱۰ تا ۱۸)"
 
 msgid "Logo"
 msgstr "لوگو"
@@ -694,8 +721,8 @@ msgstr "روش‌های اختیاری بازیابی حساب"
 msgid "Ordinary SMS"
 msgstr "پیامک عادی"
 
-msgid "Ordinary traffic needs no security challenge in adaptive mode. Emergency mode requires configured Turnstile keys. All modes retain the SMS limits above."
-msgstr "در حالت تطبیقی، درخواست‌های عادی به بررسی امنیتی نیاز ندارند. حالت اضطراری به کلیدهای Turnstile نیاز دارد. محدودیت‌های پیامک بالا در تمام حالت‌ها برقرارند."
+msgid "Ordinary traffic needs no security challenge in adaptive mode. All modes retain the SMS limits above."
+msgstr "در حالت تطبیقی، درخواست‌های عادی به بررسی امنیتی نیاز ندارند. محدودیت‌های ارسال پیامک در همه حالت‌ها برقرار هستند."
 
 msgid "Password"
 msgstr "رمز عبور"
@@ -813,6 +840,9 @@ msgstr "خواندن صفحه‌بندی‌شده رویدادهای پیامک�
 
 msgid "Read pending reservations and matching native account evidence. Does not retry account creation."
 msgstr "رزروهای در انتظار و شواهد حساب بومی منطبق را بخوانید. ایجاد حساب دوباره انجام نمی‌شود."
+
+msgid "Recent browser activity window (seconds)"
+msgstr "بازهٔ فعالیت اخیر مرورگر (ثانیه)"
 
 msgid "Recipient"
 msgstr "گیرنده"
@@ -958,11 +988,11 @@ msgstr "ذخیره تغییرات"
 msgid "Save each changed form before leaving this tab."
 msgstr "پیش از خروج از این تب، تغییرات هر فرم را جداگانه ذخیره کنید."
 
-msgid "Save password"
-msgstr "ذخیره رمز عبور"
-
 msgid "Save notification settings"
 msgstr "ذخیره تنظیمات اعلان‌ها"
+
+msgid "Save password"
+msgstr "ذخیره رمز عبور"
 
 msgid "Save protection settings"
 msgstr "ذخیره تنظیمات حفاظت"
@@ -1000,11 +1030,17 @@ msgstr "امنیت"
 msgid "Security check complete. Request your code."
 msgstr "بررسی امنیتی انجام شد. کد تأیید را درخواست کنید."
 
+msgid "Security check expired. Please start again."
+msgstr "مهلت بررسی امنیتی به پایان رسید. دوباره شروع کنید."
+
 msgid "Security check failed. Please try again."
 msgstr "بررسی امنیتی ناموفق بود. دوباره تلاش کنید."
 
 msgid "Security check is temporarily unavailable. Try again or use another available sign-in method."
 msgstr "بررسی امنیتی موقتاً در دسترس نیست. دوباره تلاش کنید یا از روش ورود دیگری که در دسترس است استفاده کنید."
+
+msgid "Security check method"
+msgstr "روش بررسی امنیتی"
 
 msgid "Select an image from the Media Library by its attachment ID."
 msgstr "تصویر را با شناسه پیوست آن از کتابخانه رسانه انتخاب کنید."
@@ -1111,9 +1147,6 @@ msgstr "ماندن در این تب"
 msgid "Stored mobile session proofs"
 msgstr "تأییدهای ذخیره‌شده موبایل نشست‌ها"
 
-msgid "Suspicious browser resend interval (seconds)"
-msgstr "فاصله ارسال مجدد مرورگر مشکوک (ثانیه)"
-
 msgid "Template name"
 msgstr "نام الگو"
 
@@ -1140,6 +1173,9 @@ msgstr "آزمایش‌ها از تنظیمات ذخیره‌شده ارائه�
 
 msgid "The account operation could not be completed."
 msgstr "عملیات حساب کامل نشد."
+
+msgid "The answer is incorrect. Please try again."
+msgstr "پاسخ نادرست است. دوباره تلاش کنید."
 
 msgid "The checkout mobile number cannot be used or changed here. Update it using the checkout address controls or contact support before paying."
 msgstr "شماره موبایل سفارش در این بخش قابل استفاده یا ویرایش نیست. پیش از پرداخت، آن را از بخش اطلاعات آدرس اصلاح کنید یا با پشتیبانی تماس بگیرید."
@@ -1306,6 +1342,9 @@ msgstr "استفاده از شماره حساب در سفارش"
 msgid "Use at least %d characters for the password."
 msgstr "رمز عبور باید حداقل %d نویسه داشته باشد."
 
+msgid "Use hidden form-field signal"
+msgstr "استفاده از نشانهٔ فیلد پنهان فرم"
+
 msgid "Use recovery options to add or change your account email."
 msgstr "برای افزودن یا تغییر ایمیل حساب از بخش بازیابی حساب استفاده کنید."
 
@@ -1332,9 +1371,6 @@ msgstr "با شماره موبایل وارد حساب خود شوید."
 
 msgid "Used"
 msgstr "مصرف‌شده"
-
-msgid "Used when Turnstile is not configured."
-msgstr "زمانی اعمال می‌شود که Turnstile تنظیم نشده باشد."
 
 msgid "Username"
 msgstr "نام کاربری"
@@ -1422,9 +1458,6 @@ msgstr "در صورت الزام احراز موبایل برای پرداخت،
 
 msgid "When off, an actual username can still be used with a password. This does not disable email password recovery."
 msgstr "با غیرفعال شدن این گزینه، ورود با نام کاربری و رمز همچنان ممکن است. بازیابی رمز با ایمیل غیرفعال نمی‌شود."
-
-msgid "Without Turnstile keys, adaptive protection uses browser pacing and hard limits only."
-msgstr "بدون کلیدهای Turnstile، حفاظت تطبیقی فقط فاصله ارسال مرورگر و محدودیت‌های قطعی را اعمال می‌کند."
 
 msgid "WooCommerce My Account registration"
 msgstr "ثبت‌نام در حساب کاربری ووکامرس"

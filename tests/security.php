@@ -47,10 +47,12 @@ $admin=get_user_by('login','fixture_admin');
 $_SERVER['HTTPS']='on';
 wp_set_current_user($admin->ID);
 update_option(Settings::OPTION,Settings::defaults(),false);
-secError(fn()=>Settings::update(['security'=>['mode'=>'emergency']],Settings::read()['revision']),'challenge_unconfigured');
+secCheck(Security::config()['mode']==='adaptive' && Security::config()['challengeProvider']==='local','Default local adaptive policy missing');
+secError(fn()=>Settings::update(['security'=>['mode'=>'emergency','challengeProvider'=>'turnstile']],Settings::read()['revision']),'challenge_unconfigured');
+secError(fn()=>Settings::update(['security'=>['localWorkBits'=>19]],Settings::read()['revision']),'invalid_settings');
 secError(fn()=>Settings::update(['security'=>['secret'=>'fixture-secret']],Settings::read()['revision']),'credential_write_forbidden');
 secError(fn()=>Settings::update(['security'=>['trustedProxies'=>['0.0.0.0/0']]],Settings::read()['revision']),'invalid_settings');
-$keys=['siteKey'=>'fixture-site','secret'=>'fixture-secret'];
+$keys=['siteKey'=>'fixture-site','secret'=>'fixture-secret','challengeProvider'=>'turnstile'];
 $updated=Settings::update(['security'=>$keys+['mode'=>'adaptive']],Settings::read()['revision'],true);
 secCheck($updated['security']['configured'] && !str_contains(json_encode($updated),'fixture-secret'),'Secret leaked or missing configuration');
 if(function_exists('wp_get_ability')){
@@ -106,13 +108,54 @@ $other=secTicket($flow,$a,'09123456784');
 secError(fn()=>$flow->issue($a,$other,'192.0.2.1',$sender,'fixture-token'),'challenge_invalid');
 echo "PASS: adaptive challenge, ordinary/shared-NAT flow, hostname/action/ticket binding, outage, exact replay\n";
 
+// The local fixture computes a valid proof of work at the configured
+// difficulty. No external HTTP request is expected for any local path.
+function localProof(array $challenge,?array $other=null):string{
+    $bits=$challenge['bits'];$bytes=intdiv($bits,8);$rest=$bits%8;
+    $valid=static function(string $seed,int $nonce)use($bytes,$rest):bool{
+        $digest=hash('sha256',$seed.':'.$nonce,true);
+        return substr($digest,0,$bytes)===str_repeat("\0",$bytes) && (!$rest || (ord($digest[$bytes])>>(8-$rest))===0);
+    };
+    for($nonce=0;;$nonce++){
+        if($valid($challenge['seed'],$nonce)&&(!$other||!$valid($other['seed'],$nonce))){
+            return 'local:'.$nonce.':'.(isset($challenge['question'])?array_sum($challenge['question']):'');
+        }
+    }
+}
 secReset();$sender=new SecurityFixtureSender();
-secConfig(['mode'=>'adaptive','browserHourly'=>1,'progressiveCooldown'=>300]);
+secConfig(['mode'=>'adaptive','browserHourly'=>1,'browserRecentSeconds'=>300,'localWorkBits'=>10]);
+$calls=$vendorCalls;
 $t=secTicket($flow,$a,'09123456781');$flow->issue($a,$t,'192.0.2.1',$sender);
 $t=secTicket($flow,$a,'09123456782');
-secError(fn()=>$flow->issue($a,$t,'192.0.2.1',$sender),'rate_limited');
-$flow->issue($b,secTicket($flow,$b,'09123456782'),'192.0.2.1',$sender);
-secCheck($sender->calls===2,'Progressive pacing blocked ordinary independent browser');
+$local=$flow->issue($a,$t,'192.0.2.1',$sender);
+secCheck($local['provider']==='local' && isset($local['question']) && $sender->calls===1,'Local adaptive risk did not challenge');
+$flow->issue($b,secTicket($flow,$b,'09123456783'),'192.0.2.1',$sender);
+secCheck($sender->calls===2,'Local challenge blocked ordinary independent browser');
+$other=secTicket($flow,$a,'09123456784');
+$otherLocal=$flow->issue($a,$other,'192.0.2.1',$sender);
+secCheck($local['seed']!==$otherLocal['seed'],'Work challenge not ticket-bound');
+$proof=localProof($local,$otherLocal);
+secError(fn()=>$flow->issue($a,$t,'192.0.2.1',$sender,preg_replace('/:[0-9]+$/',':99',$proof)),'challenge_invalid');
+secError(fn()=>$flow->issue($a,$other,'192.0.2.1',$sender,$proof),'challenge_invalid');
+secCheck($sender->calls===2,'Invalid local work dispatched SMS');
+secCheck($flow->issue($a,$t,'192.0.2.1',$sender,$proof)['state']==='accepted' && $sender->calls===3,'Local proof did not dispatch');
+secCheck($flow->issue($a,$t,'192.0.2.1',$sender,$proof)['state']==='accepted' && $sender->calls===3,'Local replay duplicated dispatch');
+secCheck($vendorCalls===$calls,'Local protection called a vendor');
+secReset();$sender=new SecurityFixtureSender();
+secConfig(['mode'=>'adaptive','localWorkBits'=>10]);
+$t=$flow->start($a,'09123456781','login','wp',honeypot:true);
+$local=$flow->issue($a,$t,'192.0.2.1',$sender);
+secCheck($local['provider']==='local' && $sender->calls===0,'Honeypot did not raise challenge');
+secConfig(['mode'=>'adaptive','honeypot'=>false]);
+secCheck($flow->issue($a,$t,'192.0.2.1',$sender)['state']==='accepted','Disabled honeypot still challenged');
+secReset();$sender=new SecurityFixtureSender();
+secConfig(['mode'=>'emergency','localWorkBits'=>10,'localHumanCheck'=>false]);
+$t=secTicket($flow,$a,'09123456781');
+$local=$flow->issue($a,$t,'192.0.2.1',$sender);
+secCheck($local['provider']==='local' && !isset($local['question']) && $sender->calls===0,'Local emergency work-only mode failed');
+secCheck($flow->issue($a,$t,'192.0.2.1',$sender,localProof($local))['state']==='accepted','Local emergency did not accept valid work');
+secCheck($vendorCalls===$calls,'Local emergency contacted vendor');
+echo "PASS: local adaptive and emergency challenge, optional question/honeypot, ticket binding, invalid proof, replay and no vendor calls\n";
 secReset();$sender=new SecurityFixtureSender();
 secConfig($keys+['mode'=>'adaptive','pressurePercent'=>50]);
 $small=new AccountFlow(new Verification(new VerificationPolicy(siteHourly:4)));
@@ -134,7 +177,7 @@ $calls=$vendorCalls;
 secError(fn()=>$hard->issue($b,secTicket($hard,$b,'09123456782'),'192.0.2.2',$sender,'fixture-token'),'rate_limited');
 secCheck($sender->calls===1 && $vendorCalls===$calls,'Challenge overrode hard quota');
 remove_filter('pre_http_request',$mock,PHP_INT_MAX);
-echo "PASS: no-vendor progressive pacing, distributed burst, emergency, hard quota remains authoritative\n";
+echo "PASS: distributed burst, vendor emergency, hard quota remains authoritative\n";
 
 secReset();wp_set_current_user($admin->ID);
 update_option(Settings::OPTION,Settings::defaults(),false);

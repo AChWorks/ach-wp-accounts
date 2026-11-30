@@ -203,7 +203,8 @@ final class BrowserApi
                     $ticket = $flow->start(
                         self::browser(true), $mobile, $purpose, $context,
                         self::input('password', 4096, false),
-                        self::input('login', 254, false), self::input('contact_email', 254, false)
+                        self::input('login', 254, false), self::input('contact_email', 254, false),
+                        self::input('contact_reference', 254, false)!==''
                     );
                     $canonical = Mobile::normalize($mobile);
                     $result = ['ticket' => $ticket,

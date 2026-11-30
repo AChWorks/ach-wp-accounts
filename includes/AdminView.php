@@ -142,7 +142,7 @@ final class AdminView
             'woocommerce_unavailable' => __('WooCommerce must be active to enable this checkout requirement.','ach-wp-accounts'),
             'https_required' => __('Open administration over HTTPS to enter provider credentials.','ach-wp-accounts'),
             'confirmation_required' => __('Confirm the requested action first.','ach-wp-accounts'),
-            'challenge_unconfigured'=>__('Configure Turnstile keys before enabling emergency protection.','ach-wp-accounts'),
+            'challenge_unconfigured'=>__('Configure Turnstile keys before selecting Turnstile protection.','ach-wp-accounts'),
             'rate_limited' => __('The configured send or verification limit has been reached. Try again later.','ach-wp-accounts'),
             'request_conflict' => __('This test request was already used with different parameters. Reload before starting a new test.','ach-wp-accounts'),
             'invalid_settings' => __('Check the indicated settings field and try again.','ach-wp-accounts'),
@@ -611,11 +611,20 @@ final class AdminView
             'adaptive'=>__('Adaptive protection','ach-wp-accounts'),
             'emergency'=>__('Emergency: challenge all SMS requests','ach-wp-accounts'),
         ],$config['mode']);
-        self::paragraph(__('Ordinary traffic needs no security challenge in adaptive mode. Emergency mode requires configured Turnstile keys. All modes retain the SMS limits above.','ach-wp-accounts'));
+        self::paragraph(__('Ordinary traffic needs no security challenge in adaptive mode. All modes retain the SMS limits above.','ach-wp-accounts'));
+        self::select('challengeProvider',__('Security check method','ach-wp-accounts'),[
+            'local'=>__('Local (no external service)','ach-wp-accounts'),
+            'turnstile'=>'Cloudflare Turnstile',
+        ],$config['challengeProvider']);
+        self::paragraph(__('Local protection uses browser work and an optional simple question. It raises automation cost but cannot prove that a visitor is human.','ach-wp-accounts'));
         echo '<details class="ach-admin-disclosure"' . (self::draft('security')?' open':'') . '><summary>'.esc_html__('Advanced detection settings','ach-wp-accounts').'</summary><div class="ach-admin-grid">';
+        self::checkbox('honeypot',__('Use hidden form-field signal','ach-wp-accounts'),(string)$config['honeypot']==='1','',true);
+        self::checkbox('localHumanCheck',__('Ask a simple question in local challenges','ach-wp-accounts'),(string)$config['localHumanCheck']==='1','',true);
+        self::input('localWorkBits',__('Local work difficulty (10–18)','ach-wp-accounts'),$config['localWorkBits'],'number',
+            __('Higher values require more browser computation. Test on slower devices before increasing.','ach-wp-accounts'),true,true);
         self::input('browserHourly',__('Browser SMS threshold per hour','ach-wp-accounts'),$config['browserHourly'],'number','',true,true);
-        self::input('progressiveCooldown',__('Suspicious browser resend interval (seconds)','ach-wp-accounts'),$config['progressiveCooldown'],'number',
-            __('Used when Turnstile is not configured.','ach-wp-accounts'),true,true);
+        self::input('browserRecentSeconds',__('Recent browser activity window (seconds)','ach-wp-accounts'),$config['browserRecentSeconds'],'number',
+            __('A browser above its hourly threshold is challenged if it also sent recently.','ach-wp-accounts'),true,true);
         self::input('pressurePercent',__('Site/network pressure (%)','ach-wp-accounts'),$config['pressurePercent'],'number','',true,true);
         self::input('minSample',__('Minimum mature verification sample','ach-wp-accounts'),$config['minSample'],'number','',true,true);
         self::input('minVerifiedPercent',__('Low verification ratio (%)','ach-wp-accounts'),$config['minVerifiedPercent'],'number','',true,true);
@@ -625,7 +634,6 @@ final class AdminView
             __('Saved — leave blank to keep','ach-wp-accounts'):__('Not saved','ach-wp-accounts'),true);
         self::checkbox('clear_turnstile',__('Remove saved Turnstile secret','ach-wp-accounts'),false);
         self::paragraph(__('The external security widget loads only when required. If it is unavailable, required challenges cannot be bypassed.','ach-wp-accounts'));
-        if(!$s['security']['configured']){self::paragraph(__('Without Turnstile keys, adaptive protection uses browser pacing and hard limits only.','ach-wp-accounts'));}
         echo '<h3>'.esc_html__('Trusted proxies','ach-wp-accounts').'</h3>';
         self::textarea('trustedProxies',__('Trusted proxy addresses or CIDRs (one per line)','ach-wp-accounts'),
             is_array($config['trustedProxies'])?implode("\n",$config['trustedProxies']):$config['trustedProxies'],

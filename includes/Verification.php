@@ -202,7 +202,7 @@ final class Verification
     }
 
     /** Called inside the challenge transaction, before any provider effect. */
-    private function reserve(string $mobile,string $network,string $browser,bool $challengePassed,#[\SensitiveParameter] array $security): bool
+    private function reserve(string $mobile,string $network,string $browser,bool $challengePassed,#[\SensitiveParameter] array $security,bool $honeypot): bool
     {
         global $wpdb;
         $table = Schema::table('limits');
@@ -244,26 +244,23 @@ final class Verification
             $browserScope=$this->digest('rolling-browser',$browser);
             $browserHits=$this->rollingCount($browserScope,$now,3600);
             if ($security['mode']!=='off' && !$challengePassed) {
-                $browserRisk=$browserHits >= $security['browserHourly'];
+                $browserRisk=$browserHits >= $security['browserHourly'] &&
+                    $this->rollingCount($browserScope,$now,$security['browserRecentSeconds'])>0;
                 $pressure=$siteHits*100 >= $this->policy->siteHourly*$security['pressurePercent'];
                 $networkPressure=$networkHits*100 >= $this->policy->networkHourly*$security['pressurePercent'];
                 // IP volume alone is not suspicion. Site pressure plus local
                 // network concentration or unusually low mature verification
                 // ratio is sufficient only in adaptive mode.
-                $risk=$security['mode']==='emergency' || $browserRisk ||
+                $risk=$security['mode']==='emergency' || $browserRisk || ($security['honeypot'] && $honeypot) ||
                     ($pressure && ($networkPressure || $this->rollingCount($site,$now,300)*100 >= $this->policy->siteHourly*$security['pressurePercent'] ||
                         $this->lowVerification($now,$security)));
-                if ($risk && Security::configured($security)) {
+                if ($risk) {
                     throw new VerificationError('challenge_required','adaptive');
-                }
-                if ($browserRisk && !Security::configured($security) &&
-                    $this->rollingCount($browserScope,$now,$security['progressiveCooldown'])>0) {
-                    throw new VerificationError('rate_limited','browser_cooldown');
                 }
             }
             // Collect bounded pseudonymous browser history even when disabled
             // so enabling protection cannot reset recent behavior.
-            $this->recordRolling($browserScope,$now,max(3600,$security['progressiveCooldown']));
+            $this->recordRolling($browserScope,$now,max(3600,$security['browserRecentSeconds']));
         }
         $this->recordRolling($recipient,$now,3600);
         $this->recordRolling($client,$now,3600);
@@ -344,7 +341,7 @@ final class Verification
      * request subject to the same quotas. Network must be derived from trusted
      * server request context (not a caller-controlled forwarding header).
      */
-    public function issue(string $id, string $mobile, string $purpose, #[\SensitiveParameter] string $flow, string $network, MobileCodeDelivery $sender, string $identityRevision = '', #[\SensitiveParameter] string $browser = '', bool $challengePassed = false, #[\SensitiveParameter] ?array $security = null): array
+    public function issue(string $id, string $mobile, string $purpose, #[\SensitiveParameter] string $flow, string $network, MobileCodeDelivery $sender, string $identityRevision = '', #[\SensitiveParameter] string $browser = '', bool $challengePassed = false, #[\SensitiveParameter] ?array $security = null, bool $honeypot = false): array
     {
         global $wpdb;
         $this->validateContext($id, $purpose, $flow, true);
@@ -395,7 +392,7 @@ final class Verification
                     throw new VerificationError('request_conflict');
                 }
             } else {
-                $alertDue=$this->reserve($mobile,$network,$test?'':$browser,$challengePassed,$security);
+                $alertDue=$this->reserve($mobile,$network,$test?'':$browser,$challengePassed,$security,$honeypot);
             }
             // WordPress may reconnect after a lost DB connection. Never enter
             // the external boundary unless the original transaction committed.

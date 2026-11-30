@@ -10,7 +10,8 @@ final class Security
     public static function defaults(): array
     {
         return [
-            'mode'=>'off','browserHourly'=>4,'progressiveCooldown'=>300,
+            'mode'=>'adaptive','challengeProvider'=>'local','localWorkBits'=>12,'localHumanCheck'=>true,'honeypot'=>true,
+            'browserHourly'=>4,'browserRecentSeconds'=>300,
             'pressurePercent'=>50,'minSample'=>20,'minVerifiedPercent'=>20,
             'siteKey'=>'','secret'=>'','emailAlerts'=>false,'alertPercent'=>80,
             'creditWarning'=>0,'monitorCredit'=>false,'trustedProxies'=>[],
@@ -47,14 +48,17 @@ final class Security
         if (!in_array($next['mode'],['off','adaptive','emergency'],true)) {
             throw new SettingsError('security.mode');
         }
-        foreach (['browserHourly'=>[1,4294967295],'progressiveCooldown'=>[1,3600],
+        if (!in_array($next['challengeProvider'],['local','turnstile'],true)) {
+            throw new SettingsError('security.challengeProvider');
+        }
+        foreach (['localWorkBits'=>[10,18],'browserHourly'=>[1,4294967295],'browserRecentSeconds'=>[1,3600],
             'pressurePercent'=>[1,100],'minSample'=>[1,4294967295],'minVerifiedPercent'=>[0,100],
             'alertPercent'=>[1,100],'creditWarning'=>[0,PHP_INT_MAX]] as $key=>[$min,$max]) {
             if (!is_int($next[$key]) || $next[$key]<$min || $next[$key]>$max) {
                 throw new SettingsError('security.'.$key);
             }
         }
-        foreach(['emailAlerts','monitorCredit'] as $key){
+        foreach(['emailAlerts','monitorCredit','localHumanCheck','honeypot'] as $key){
             if(!is_bool($next[$key])){throw new SettingsError('security.'.$key);}
         }
         foreach (['siteKey','secret'] as $key) {
@@ -63,7 +67,7 @@ final class Security
             }
         }
         $next['trustedProxies']=self::proxyList($next['trustedProxies']);
-        if ($next['mode']==='emergency' && !self::configured($next)) {
+        if ($next['mode']!=='off' && $next['challengeProvider']==='turnstile' && !self::configured($next)) {
             throw new SettingsError('security.mode','challenge_unconfigured');
         }
         return $next;
@@ -128,6 +132,45 @@ final class Security
             if(!self::trusted($address,$list)){return $address;}
         }
         return $peer;
+    }
+
+    /** Stateless local challenge: the work seed is bound to the exact
+     * signed browser ticket and current work policy. It is not an OTP or
+     * authentication proof. The issuance transaction owns single-use effects. */
+    public static function challenge(#[\SensitiveParameter] array $config, string $id, #[\SensitiveParameter] string $flow): array
+    {
+        if ($config['challengeProvider']==='turnstile') {
+            if (!self::configured($config)) { throw new VerificationError('challenge_unavailable'); }
+            return ['state'=>'challenge_required','provider'=>'turnstile','sitekey'=>$config['siteKey'],'binding'=>$id];
+        }
+        $seed=hash_hmac('sha256',"ach-wpa-local-work\0$flow\0".$config['localWorkBits']."\0".(int)$config['localHumanCheck'],wp_salt('auth'));
+        $challenge=['state'=>'challenge_required','provider'=>'local','seed'=>$seed,'bits'=>$config['localWorkBits']];
+        if ($config['localHumanCheck']) {
+            $challenge['question']=[2+hexdec($seed[0])%8,2+hexdec($seed[1])%8];
+        }
+        return $challenge;
+    }
+
+    public static function verifyLocal(#[\SensitiveParameter] array $config, #[\SensitiveParameter] string $token, string $id, #[\SensitiveParameter] string $flow): void
+    {
+        $challenge=self::challenge($config,$id,$flow);
+        if (!preg_match('/\Alocal:([0-9]{1,16}):([0-9]{0,2})\z/D',$token,$parts)) {
+            throw new VerificationError('challenge_invalid');
+        }
+        if (isset($challenge['question']) && $parts[2] !== (string)array_sum($challenge['question'])) {
+            throw new VerificationError('challenge_invalid');
+        }
+        if (!isset($challenge['question']) && $parts[2]!=='') {
+            throw new VerificationError('challenge_invalid');
+        }
+        $digest=hash('sha256',$challenge['seed'].':'.$parts[1],true);
+        $bits=$challenge['bits'];
+        $bytes=intdiv($bits,8);
+        $remaining=$bits%8;
+        if (substr($digest,0,$bytes)!==str_repeat("\0",$bytes) ||
+            ($remaining && (ord($digest[$bytes]) >> (8-$remaining))!==0)) {
+            throw new VerificationError('challenge_invalid');
+        }
     }
 
     /** Siteverify validates both hostname and the exact signed flow ID.

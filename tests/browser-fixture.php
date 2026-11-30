@@ -68,13 +68,14 @@ if ($mode==='concurrent-admin') {
     echo wp_json_encode(['revision'=>$result['revision']]);exit;
 }
 if ($mode==='security-policy') {
-    $policy=$argv[2]??'off';$vendor=$argv[3]??'ok';
-    if (!in_array($policy,['off','adaptive','emergency'],true)||!in_array($vendor,['ok','offline'],true)) {
+    $policy=$argv[2]??'off';$vendor=$argv[3]??'ok';$method=$argv[4]??'turnstile';$question=($argv[5]??'question')==='question';
+    if (!in_array($policy,['off','adaptive','emergency'],true)||!in_array($vendor,['ok','offline'],true)||!in_array($method,['local','turnstile'],true)) {
         throw new RuntimeException('Invalid synthetic security fixture.');
     }
     $s=\ACh\WPAccounts\Settings::current();
-    $s['security']=array_replace(\ACh\WPAccounts\Security::defaults(),$policy==='off'?[]:[
-        'mode'=>$policy,'siteKey'=>'fixture-site','secret'=>'fixture-turnstile-secret']);
+    $s['security']=array_replace(\ACh\WPAccounts\Security::defaults(),[
+        'mode'=>$policy,'challengeProvider'=>$method,'localHumanCheck'=>$question
+    ],$method==='turnstile' && $policy!=='off'?['siteKey'=>'fixture-site','secret'=>'fixture-turnstile-secret']:[]);
     update_option(\ACh\WPAccounts\Settings::OPTION,$s,false);
     update_option('fixture_turnstile_state',$vendor,false);
     exit;
@@ -119,8 +120,8 @@ if ($mode==='layout-cooldown') {
     update_option(\ACh\WPAccounts\Settings::OPTION,$settings,false);
     exit;
 }
-if ($mode==='persian') {
-    update_option('WPLANG','fa_IR');
+if (in_array($mode,['persian','english'],true)) {
+    update_option('WPLANG',$mode==='persian'?'fa_IR':'');
     exit;
 }
 if (in_array($mode,['email-confirm-enabled','email-confirm-disabled'],true)) {
@@ -269,6 +270,9 @@ $settings['providers']['kavenegar']=['credentials'=>['api_key'=>'fixture-only-ke
 // are covered separately by the native concurrency/verification suite.
 $settings['verification']['cooldown']=1;
 $settings['verification']['mobileHourly']=20;
+// Broad payment scenarios intentionally repeat one browser. Exercise actual
+// default and challenge escalation in the dedicated security suite.
+$settings['security']['mode']='off';
 update_option(\ACh\WPAccounts\Settings::OPTION,$settings,false);
 \ACh\WPAccounts\Settings::sender();
 $legacy=wp_insert_user(['user_login'=>'fixture_browser_legacy','user_email'=>'legacy@example.invalid',
