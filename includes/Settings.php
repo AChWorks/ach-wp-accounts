@@ -44,7 +44,7 @@ final class Settings
             'verification' => [
                 'codeLifetime' => 300, 'cooldown' => 60,
                 'mobileHourly' => 5, 'networkHourly' => 60,
-                'siteHourly' => 300, 'siteDaily' => 2000, 'verifyHourly' => 25,
+                'siteHourly' => 300, 'siteDaily' => 2000, 'verifyHourly' => 25, 'siteThirtyDay' => 0,
             ],
             'diagnostics_retention_hours' => 24,
         ];
@@ -225,7 +225,7 @@ final class Settings
             'appearance' => self::styleValues(is_array($s['appearance'])?$s['appearance']:[],false),
             'selected_provider' => $s['selected_provider'],
             'providers' => (object)$providers,
-            'verification' => $s['verification'],
+            'verification' => self::validatePolicy($s['verification']),
             'diagnostics_retention_hours' => $s['diagnostics_retention_hours'],
         ];
     }
@@ -271,6 +271,7 @@ final class Settings
         foreach (['mobileHourly', 'networkHourly', 'siteHourly', 'siteDaily'] as $key) {
             $policy[$key] = self::integer($policy[$key], 1, 4294967295, 'verification.' . $key);
         }
+        $policy['siteThirtyDay'] = self::integer($policy['siteThirtyDay'], 0, 4294967295, 'verification.siteThirtyDay');
         return $policy;
     }
 

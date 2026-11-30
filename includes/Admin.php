@@ -259,7 +259,9 @@ final class Admin
                 $credentialWrite = true;
                 break;
             case 'verification':
-                foreach (array_keys(Settings::defaults()['verification']) as $key) {
+                // Existing form fields only; the new longer-period budget
+                // is available through the protected settings operation.
+                foreach (['codeLifetime','cooldown','mobileHourly','networkHourly','siteHourly','siteDaily','verifyHourly'] as $key) {
                     $patch['verification'][$key] = self::integer($post,$key);
                 }
                 break;

@@ -217,6 +217,91 @@ check(count(array_filter($results, static fn ($r) => $r['ok'])) === 2, 'Concurre
 check(count(file($file)) === 2, 'Site budget send count mismatch');
 echo "PASS: concurrent site quota\n";
 
+// The rolling budget remains authoritative independent of challenge history
+// and the UTC clock-hour boundary. Move only fixture ledger timestamps.
+resetFixture();
+$file = "$dir/rolling-site";
+$rolling = new Verification(new VerificationPolicy(siteHourly:2,siteDaily:10));
+$limits = Schema::table('limits');
+$siteScope = hash('sha256','ach-wpa:rolling-site');
+$rolling->issue(requestId(),'09123456781','login',flowId(),'192.0.2.1',new FixtureSender($file));
+$rolling->issue(requestId(),'09123456782','login',flowId(),'192.0.2.2',new FixtureSender($file));
+$wpdb->query("DELETE FROM $challengeTable");
+$wpdb->query($wpdb->prepare("UPDATE $limits SET occurred_at=%d,bucket_key=SHA2(CONCAT(bucket_key,'aged'),256) WHERE scope_key=%s",time()-1800,$siteScope));
+denied(fn()=> $rolling->issue(requestId(),'09123456783','login',flowId(),'192.0.2.3',new FixtureSender($file)),'rate_limited');
+check(count(file($file))===2,'Rolling site budget ignored erased challenges or earlier reservations');
+$wpdb->query($wpdb->prepare("UPDATE $limits SET occurred_at=%d WHERE scope_key=%s",time()-3601,$siteScope));
+$rolling->issue(requestId(),'09123456783','login',flowId(),'192.0.2.3',new FixtureSender($file));
+check(count(file($file))===3,'Expired rolling hour did not recover');
+echo "PASS: rolling hour survives challenge deletion and recovers after expiry\n";
+
+resetFixture();
+$file = "$dir/rolling-month";
+$monthPolicy = new Verification(new VerificationPolicy(siteThirtyDay:2));
+$monthPolicy->issue(requestId(),'09123456781','login',flowId(),'192.0.2.1',new FixtureSender($file,'uncertain'));
+$monthPolicy->issue(requestId(),'09123456782','login',flowId(),'192.0.2.2',new FixtureSender($file,'failed'));
+$wpdb->query("DELETE FROM $challengeTable");
+$wpdb->query($wpdb->prepare("UPDATE $limits SET occurred_at=%d,bucket_key=SHA2(CONCAT(bucket_key,'aged'),256) WHERE scope_key=%s",time()-172800,$siteScope));
+denied(fn()=> $monthPolicy->issue(requestId(),'09123456783','login',flowId(),'192.0.2.3',new FixtureSender($file)),'rate_limited');
+check(count(file($file))===2,'Long-period budget ignored attempted dispatches');
+$wpdb->query($wpdb->prepare("UPDATE $limits SET occurred_at=%d WHERE scope_key=%s",time()-30*86400-1,$siteScope));
+$monthPolicy->issue(requestId(),'09123456783','login',flowId(),'192.0.2.3',new FixtureSender($file));
+check(count(file($file))===3,'Long-period allowance did not recover');
+echo "PASS: 30-day allowance counts uncertainty/failure and recovers\n";
+
+resetFixture();
+$file = "$dir/rolling-day";
+$dailyPolicy = new Verification(new VerificationPolicy(siteDaily:1));
+$dailyPolicy->issue(requestId(),'09123456781','login',flowId(),'192.0.2.1',new FixtureSender($file));
+$wpdb->query($wpdb->prepare("UPDATE $limits SET occurred_at=%d,bucket_key=SHA2(CONCAT(bucket_key,'aged'),256) WHERE scope_key=%s",time()-7200,$siteScope));
+denied(fn()=> $dailyPolicy->issue(requestId(),'09123456782','login',flowId(),'192.0.2.2',new FixtureSender($file)),'rate_limited');
+$wpdb->query($wpdb->prepare("UPDATE $limits SET occurred_at=%d WHERE scope_key=%s",time()-86401,$siteScope));
+$dailyPolicy->issue(requestId(),'09123456782','login',flowId(),'192.0.2.2',new FixtureSender($file));
+check(count(file($file))===2,'Daily rolling budget boundary failed');
+echo "PASS: rolling 24-hour budget independent of hourly allowance\n";
+
+resetFixture();
+$file = "$dir/rolling-site-key";
+(new Verification())->issue(requestId(),'09123456781','login',flowId(),'192.0.2.1',new FixtureSender($file));
+// Previously unconfigured longer allowance still sees recorded site
+// dispatches, including across auth salt rotation.
+$rotate = static fn($salt,$scheme)=>$scheme==='auth' ? 'isolated-fixture-rotation-'.$salt : $salt;
+add_filter('salt',$rotate,10,2);
+try {
+    denied(fn()=> (new Verification(new VerificationPolicy(siteThirtyDay:1)))->issue(
+        requestId(),'09123456782','login',flowId(),'192.0.2.2',new FixtureSender($file)),'rate_limited');
+} finally {
+    remove_filter('salt',$rotate,10);
+}
+check(count(file($file))===1,'Late allowance activation or auth salt rotation reset site budget');
+echo "PASS: aggregate spend survives enabling allowance and auth salt rotation\n";
+
+resetFixture();
+$file = "$dir/rolling-network";
+$networkPolicy = new Verification(new VerificationPolicy(networkHourly:1));
+$networkPolicy->issue(requestId(),'09123456781','login',flowId(),'2001:db8::1',new FixtureSender($file));
+denied(fn()=> $networkPolicy->issue(requestId(),'09123456782','login',flowId(),'2001:db8::2',new FixtureSender($file)),'rate_limited');
+$networkPolicy->issue(requestId(),'09123456782','login',flowId(),'2001:db8:0:1::1',new FixtureSender($file));
+check(count(file($file))===2,'IPv6 network accounting incorrect');
+echo "PASS: rolling IPv6 network quota\n";
+
+// Simulate an actual v1 limits table in the disposable database. Existing
+// counters must survive the additive schema migration and still bound sends.
+resetFixture();
+$file = "$dir/legacy-budget";
+$wpdb->query("ALTER TABLE $limits DROP INDEX scope_created, DROP COLUMN scope_key, DROP COLUMN occurred_at");
+$legacyKey = hash_hmac('sha256',"site-day\0".(string)(intdiv(time(),86400)*86400),wp_salt('auth'));
+$wpdb->insert($limits,['bucket_key'=>$legacyKey,'hits'=>2,'retire_at'=>(intdiv(time(),86400)+1)*86400]);
+update_option(\ACh\WPAccounts\Lifecycle::VERSION_OPTION,1,false);
+\ACh\WPAccounts\Lifecycle::install();
+check(\ACh\WPAccounts\Lifecycle::ready() && \ACh\WPAccounts\Lifecycle::legacyLimitsUntil()>time(),'Quota migration not ready');
+check((int)$wpdb->get_var($wpdb->prepare("SELECT hits FROM $limits WHERE bucket_key=%s",$legacyKey))===2,'Legacy spend lost on upgrade');
+$legacyPolicy = new Verification(new VerificationPolicy(siteDaily:2));
+denied(fn()=> $legacyPolicy->issue(requestId(),'09123456783','login',flowId(),'192.0.2.3',new FixtureSender($file)),'rate_limited');
+check(!file_exists($file),'Legacy cap reset during upgrade');
+delete_option('ach_wp_accounts_legacy_limits_until');
+echo "PASS: v1 quota migration preserves existing fixed-window spend\n";
+
 resetFixture();
 $id = requestId();
 $file = "$dir/attempts";

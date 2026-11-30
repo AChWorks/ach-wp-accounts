@@ -38,11 +38,17 @@ final class Lifecycle
     public const VERSION_OPTION = 'ach_wp_accounts_schema_version';
     private const EPOCH = 'ach_wp_accounts_epoch';
     private const ERROR = 'ach_wp_accounts_schema_error';
+    private const LEGACY_LIMITS_UNTIL = 'ach_wp_accounts_legacy_limits_until';
 
     public static function ready(): bool
     {
         return !is_multisite() && (int)get_option(self::VERSION_OPTION, 0) === Schema::VERSION &&
             self::epoch() !== '';
+    }
+
+    public static function legacyLimitsUntil(): int
+    {
+        return (int)get_option(self::LEGACY_LIMITS_UNTIL,0);
     }
 
     public static function epoch(): string
@@ -92,7 +98,19 @@ final class Lifecycle
                     switch ($target) {
                         case 0:
                             Schema::install();
-                            $target = 1;
+                            $target = 2;
+                            break;
+                        case 1:
+                            Schema::upgradeLimits();
+                            // Keep fixed-window reservations for the first day
+                            // after upgrade; the new rolling ledger has no v1
+                            // recipient/network history to reconstruct.
+                            $until = time() + DAY_IN_SECONDS;
+                            update_option(self::LEGACY_LIMITS_UNTIL,$until,false);
+                            if (self::legacyLimitsUntil() !== $until) {
+                                throw new VerificationError('storage_unavailable');
+                            }
+                            $target = 2;
                             break;
                         default:
                             throw new VerificationError('schema_unsupported');
@@ -207,7 +225,7 @@ final class Lifecycle
                         throw new SettingsError('purge','storage_unavailable');
                     }
                 }
-                foreach ([Settings::OPTION,self::VERSION_OPTION,self::EPOCH,self::ERROR] as $option) {
+                foreach ([Settings::OPTION,self::VERSION_OPTION,self::EPOCH,self::ERROR,self::LEGACY_LIMITS_UNTIL] as $option) {
                     delete_option($option);
                     if (get_option($option,null)!==null) { throw new SettingsError('purge','storage_unavailable'); }
                 }

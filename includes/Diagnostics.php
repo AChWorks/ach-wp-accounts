@@ -74,15 +74,20 @@ final class Diagnostics
 
     /** Capture only exceptional customer flow failures; ordinary wrong codes
      * are represented by the challenge attempt counters, not separate events. */
-    public static function accountFailure(string $code, string $operation): void
+    public static function accountFailure(string $code, string $operation, string $limitScope = ''): void
     {
-        if (!in_array($code, ['registration_pending', 'storage_unavailable', 'authentication_unavailable'], true) ||
-            !in_array($operation, ['start', 'issue', 'complete', 'continue_registration', 'reset_password', 'recovery_email', 'recovery_password'], true)) {
+        if (!in_array($code, ['registration_pending', 'storage_unavailable', 'authentication_unavailable', 'rate_limited'], true) ||
+            !in_array($operation, ['start', 'issue', 'complete', 'continue_registration', 'reset_password', 'recovery_email', 'recovery_password', 'test_send'], true)) {
             return;
         }
         try {
-            // Avoid an event flood when the provider is unconfigured: one row
-            // per operation/error/minute. The timestamp represents the first.
+            // One row per operation/error/minute, including allowlisted
+            // non-identifying quota scope. Never expose it to public callers.
+            if ($code==='rate_limited' && in_array($limitScope,[
+                'mobile_cooldown','mobile_hour','network_hour','site_hour','site_day','site_thirty_day'
+            ],true)) {
+                $code .= ':' . $limitScope;
+            }
             $now = time();
             self::write([
                 'id' => substr(hash_hmac('sha256', 'ach-accounts-event:' . $operation . ':' . $code . ':' . intdiv($now, 60), wp_salt('auth')), 0, 32),
@@ -173,7 +178,7 @@ final class Diagnostics
             'category' => ['sms','connection','account'],
             'provider' => array_column(ProviderRegistry::capabilities(), 'id'),
             'state' => ['accepted','failed','uncertain'],
-            'purpose' => ['login','link','step_up','password_reset','test_login','test_link','test_step_up','test_password_reset','start','issue','complete','continue_registration','reset_password','recovery_email','recovery_password'],
+            'purpose' => ['login','link','step_up','password_reset','test_login','test_link','test_step_up','test_password_reset','start','issue','complete','continue_registration','reset_password','recovery_email','recovery_password','test_send'],
         ];
         foreach ($enums as $key => $values) {
             if (isset($input[$key])) {

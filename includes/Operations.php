@@ -59,7 +59,14 @@ final class Operations
         $service = new Verification(Settings::policy($settings));
         // CLI/admin jobs without a network request share the local budget.
         $network = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
-        $service->issue($id, $mobile, 'test_' . $purpose, $flow, $network, $sender);
+        try {
+            $service->issue($id, $mobile, 'test_' . $purpose, $flow, $network, $sender);
+        } catch (VerificationError $error) {
+            if ($error->getMessage()==='rate_limited') {
+                Diagnostics::accountFailure('rate_limited','test_send',$error->limitScope);
+            }
+            throw $error;
+        }
         // The receipt is authoritative even if the best-effort event copy failed.
         return Diagnostics::testReceipt($id);
     }

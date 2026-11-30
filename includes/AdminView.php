@@ -194,7 +194,7 @@ final class AdminView
 
     private static function readiness(array $settings): void
     {
-        $status = Abilities::status();
+        $status = Abilities::status(false);
         $provider = Admin::providers()[$settings['selected_provider']] ?? __('Not selected','ach-wp-accounts');
         $connection = null;
         $historyUnavailable = false;

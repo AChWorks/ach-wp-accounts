@@ -259,7 +259,7 @@ final class BrowserApi
             wp_send_json_success($result);
         } catch (VerificationError $error) {
             $code = $error->getMessage();
-            Diagnostics::accountFailure($code, $operation ?? '');
+            Diagnostics::accountFailure($code, $operation ?? '', $error->limitScope);
             [$status, $message] = self::error($code);
             wp_send_json_error(['code' => $code, 'message' => $message], $status);
         } catch (\InvalidArgumentException $error) {

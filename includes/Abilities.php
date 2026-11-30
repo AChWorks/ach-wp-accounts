@@ -20,7 +20,7 @@ final class Abilities
         add_action('wp_abilities_api_init', [self::class, 'register']);
     }
 
-    public static function status(): array
+    public static function status(bool $includeUsage = true): array
     {
         Settings::requireOperator();
         $settings = Settings::current();
@@ -47,6 +47,7 @@ final class Abilities
             'provider_configured' => $configured,
             'compatible_origin' => BrowserApi::compatibleOrigin(),
             'cleanup_scheduled' => wp_next_scheduled('ach_wp_accounts_cleanup') !== false,
+            ...($includeUsage ? ['sms_usage'=>(new Verification())->siteUsage()] : []),
         ];
     }
 
@@ -107,6 +108,7 @@ final class Abilities
             'codeLifetime' => self::integer(1, 600),
             'cooldown' => self::integer(1, 86400),
             'verifyHourly' => self::integer(1, 100),
+            'siteThirtyDay' => self::integer(0, 4294967295),
         ] + array_fill_keys(['mobileHourly','networkHourly','siteHourly','siteDaily'], self::integer(1, 4294967295));
         $result = [
             ...array_fill_keys(Settings::booleanKeys(),['type'=>'boolean']),
@@ -196,6 +198,14 @@ final class Abilities
             'provider_configured'=>['type'=>'boolean'],
             'compatible_origin'=>['type'=>'boolean'],
             'cleanup_scheduled'=>['type'=>'boolean'],
+            'sms_usage'=>self::object([
+                'as_of'=>self::integer(),
+                'last_hour'=>['type'=>['integer','null'],'minimum'=>0],
+                'last_24_hours'=>['type'=>['integer','null'],'minimum'=>0],
+                'last_30_days'=>['type'=>['integer','null'],'minimum'=>0],
+                'legacy_transition_until'=>self::integer(),
+                'pre_upgrade_history_missing'=>['type'=>'boolean'],
+            ],['as_of','last_hour','last_24_hours','last_30_days','legacy_transition_until','pre_upgrade_history_missing']),
         ];
         self::registerOne('status', __('Accounts status', 'ach-wp-accounts'),
             __('Inspect installed schema version and available provider capabilities. Does not send messages or access credentials.', 'ach-wp-accounts'),
@@ -280,7 +290,7 @@ final class Abilities
             self::object([
                 'category'=>self::enum(['sms','connection','account']), 'provider'=>$provider,
                 'state'=>self::enum(['accepted','failed','uncertain']),
-                'purpose'=>self::enum(['login','link','step_up','password_reset','test_login','test_link','test_step_up','test_password_reset','start','issue','complete','continue_registration','reset_password','recovery_email','recovery_password']),
+                'purpose'=>self::enum(['login','link','step_up','password_reset','test_login','test_link','test_step_up','test_password_reset','start','issue','complete','continue_registration','reset_password','recovery_email','recovery_password','test_send']),
                 'from'=>self::integer(), 'to'=>self::integer(), 'cursor'=>self::string(),
                 'limit'=>self::integer(1,100), 'correlation_id'=>['type'=>'string','pattern'=>'^[0-9a-f]{32}$'],
             ]), self::object(['items'=>self::list(self::event()),'next_cursor'=>['type'=>['string','null']]], ['items','next_cursor']),
