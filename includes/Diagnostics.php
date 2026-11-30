@@ -76,15 +76,15 @@ final class Diagnostics
      * are represented by the challenge attempt counters, not separate events. */
     public static function accountFailure(string $code, string $operation, string $limitScope = ''): void
     {
-        if (!in_array($code, ['registration_pending', 'storage_unavailable', 'authentication_unavailable', 'rate_limited'], true) ||
-            !in_array($operation, ['start', 'issue', 'complete', 'continue_registration', 'reset_password', 'recovery_email', 'recovery_password', 'test_send'], true)) {
+        if (!in_array($code, ['registration_pending', 'storage_unavailable', 'authentication_unavailable', 'rate_limited', 'challenge_required', 'challenge_invalid', 'challenge_unavailable', 'security_alert_failed'], true) ||
+            !in_array($operation, ['start', 'issue', 'complete', 'continue_registration', 'reset_password', 'recovery_email', 'recovery_password', 'test_send', 'security_monitor'], true)) {
             return;
         }
         try {
             // One row per operation/error/minute, including allowlisted
             // non-identifying quota scope. Never expose it to public callers.
             if ($code==='rate_limited' && in_array($limitScope,[
-                'mobile_cooldown','mobile_hour','network_hour','site_hour','site_day','site_thirty_day'
+                'mobile_cooldown','mobile_hour','network_hour','site_hour','site_day','site_thirty_day','browser_cooldown'
             ],true)) {
                 $code .= ':' . $limitScope;
             }
@@ -178,7 +178,7 @@ final class Diagnostics
             'category' => ['sms','connection','account'],
             'provider' => array_column(ProviderRegistry::capabilities(), 'id'),
             'state' => ['accepted','failed','uncertain'],
-            'purpose' => ['login','link','step_up','password_reset','test_login','test_link','test_step_up','test_password_reset','start','issue','complete','continue_registration','reset_password','recovery_email','recovery_password','test_send'],
+            'purpose' => ['login','link','step_up','password_reset','test_login','test_link','test_step_up','test_password_reset','start','issue','complete','continue_registration','reset_password','recovery_email','recovery_password','test_send','security_monitor'],
         ];
         foreach ($enums as $key => $values) {
             if (isset($input[$key])) {

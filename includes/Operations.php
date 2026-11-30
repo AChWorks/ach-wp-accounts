@@ -20,12 +20,14 @@ final class Operations
         Settings::requireOperator();
         $settings = self::snapshot($revision);
         $sender = Settings::sender($provider,$settings);
+        $started=microtime(true);
         $start = hrtime(true);
         try {
             $result = $sender->connection();
         } catch (\Throwable $error) {
             $result = new SendResult('uncertain', 'transport_exception');
         }
+        Security::recordCredit($settings,$sender->id(),$result,$started);
         return Diagnostics::connection($sender->id(), $result, (int)min(4294967295, (hrtime(true) - $start) / 1000000));
     }
 
@@ -58,9 +60,9 @@ final class Operations
         $flow = hash_hmac('sha256', "ach-accounts-test-flow\0$actor\0$requestId\0" . $sender->id(), wp_salt('auth'));
         $service = new Verification(Settings::policy($settings));
         // CLI/admin jobs without a network request share the local budget.
-        $network = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+        $network = Security::network($_SERVER+['REMOTE_ADDR'=>'127.0.0.1'],array_replace(Security::defaults(),$settings['security']));
         try {
-            $service->issue($id, $mobile, 'test_' . $purpose, $flow, $network, $sender);
+            $service->issue($id,$mobile,'test_'.$purpose,$flow,$network,$sender,security:array_replace(Security::defaults(),$settings['security']));
         } catch (VerificationError $error) {
             if ($error->getMessage()==='rate_limited') {
                 Diagnostics::accountFailure('rate_limited','test_send',$error->limitScope);

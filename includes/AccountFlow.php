@@ -197,7 +197,7 @@ final class AccountFlow
         return hash_hmac('sha256', "ach-wpa-flow\0$browser\0$ticket", wp_salt('auth'));
     }
 
-    public function issue(#[\SensitiveParameter] string $browser, #[\SensitiveParameter] string $ticket, string $network, MobileCodeDelivery $sender): array
+    public function issue(#[\SensitiveParameter] string $browser, #[\SensitiveParameter] string $ticket, string $network, MobileCodeDelivery $sender, #[\SensitiveParameter] string $challengeToken = ''): array
     {
         $data = self::open($browser, $ticket);
         if ($data['expires'] - time() < $this->verification->codeLifetime()) {
@@ -211,10 +211,28 @@ final class AccountFlow
         }
         $revision = $target && (int)$target->user_id > 0 &&
             ($data['purpose'] !== 'link' || (int)$target->user_id === get_current_user_id()) ? $target->revision : '';
-        return $this->verification->issue(
-            $data['id'], $data['mobile'], $data['purpose'],
-            self::challengeFlow($ticket, $browser), $network, $sender, $revision
+        $security=Security::config();
+        $issue=fn(bool $passed)=>$this->verification->issue(
+            $data['id'],$data['mobile'],$data['purpose'],self::challengeFlow($ticket,$browser),
+            $network,$sender,$revision,$browser,$passed,$security
         );
+        try {
+            return $issue(false);
+        } catch (VerificationError $error) {
+            if ($error->getMessage()!=='challenge_required') { throw $error; }
+            Diagnostics::accountFailure('challenge_required','issue');
+            if ($challengeToken==='') {
+                return ['state'=>'challenge_required','sitekey'=>$security['siteKey'],'binding'=>$data['id']];
+            }
+            Security::verifyChallenge($security,$challengeToken,$data['id']);
+            // Recheck live durable spend and identity after the external
+            // validation. Exact replay has already returned without Siteverify.
+            $fresh=self::open($browser,$ticket);
+            if ($fresh['expires']-time() < $this->verification->codeLifetime()) {
+                throw new VerificationError('invalid_context');
+            }
+            return $issue(true);
+        }
     }
 
     public function complete(#[\SensitiveParameter] string $browser, #[\SensitiveParameter] string $ticket, #[\SensitiveParameter] string $code): array

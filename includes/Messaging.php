@@ -20,7 +20,7 @@ final class SendResult
     public readonly string $code;
     public readonly string $reference;
 
-    public function __construct(string $state, string $code = '', string $reference = '')
+    public function __construct(string $state,string $code='',string $reference='',public readonly ?string $credit=null)
     {
         if (!in_array($state, ['accepted', 'failed', 'uncertain'], true)) {
             throw new \InvalidArgumentException('Unknown send state.');
@@ -30,6 +30,9 @@ final class SendResult
         if (!preg_match('/\A[A-Za-z0-9_.:-]{0,64}\z/D', $code) ||
             !preg_match('/\A[0-9]{0,128}\z/D', $reference)) {
             throw new \InvalidArgumentException('Unsafe provider result metadata.');
+        }
+        if($credit!==null && (!preg_match('/\A[0-9]+(?:\.[0-9]+)?\z/D',$credit) || !is_finite((float)$credit))) {
+            throw new \InvalidArgumentException('Invalid provider credit.');
         }
         $this->state = $state;
         $this->code = $code;

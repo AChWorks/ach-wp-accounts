@@ -67,9 +67,22 @@ if ($mode==='concurrent-admin') {
     $result=\ACh\WPAccounts\Settings::update(['verification'=>['cooldown'=>7,'codeLifetime'=>240]],$s['revision']);
     echo wp_json_encode(['revision'=>$result['revision']]);exit;
 }
+if ($mode==='security-policy') {
+    $policy=$argv[2]??'off';$vendor=$argv[3]??'ok';
+    if (!in_array($policy,['off','adaptive','emergency'],true)||!in_array($vendor,['ok','offline'],true)) {
+        throw new RuntimeException('Invalid synthetic security fixture.');
+    }
+    $s=\ACh\WPAccounts\Settings::current();
+    $s['security']=array_replace(\ACh\WPAccounts\Security::defaults(),$policy==='off'?[]:[
+        'mode'=>$policy,'siteKey'=>'fixture-site','secret'=>'fixture-turnstile-secret']);
+    update_option(\ACh\WPAccounts\Settings::OPTION,$s,false);
+    update_option('fixture_turnstile_state',$vendor,false);
+    exit;
+}
 if ($mode==='settings-state') {
     $s=\ACh\WPAccounts\Settings::current();
     echo wp_json_encode(['revision'=>$s['revision'],'verification'=>$s['verification'],'appearance'=>$s['appearance'],
+        'securitySiteKey'=>$s['security']['siteKey'],'securityConfigured'=>$s['security']['secret']!=='',
         'template'=>$s['providers']['kavenegar']['default']['template'],
         'credentialPreserved'=>$s['providers']['kavenegar']['credentials']['api_key']==='fixture-only-key']);exit;
 }

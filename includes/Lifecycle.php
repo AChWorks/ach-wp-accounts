@@ -189,6 +189,7 @@ final class Lifecycle
         update_option(self::EPOCH, bin2hex(random_bytes(16)), false);
         wp_clear_scheduled_hook('ach_wp_accounts_cleanup');
         wp_clear_scheduled_hook('ach_wp_accounts_cleanup_continue');
+        wp_clear_scheduled_hook('ach_wp_accounts_security_alert');
     }
 
     /** Explicit local administrative purge. Ordinary deletion preserves data. */
@@ -225,14 +226,15 @@ final class Lifecycle
                         throw new SettingsError('purge','storage_unavailable');
                     }
                 }
-                foreach ([Settings::OPTION,self::VERSION_OPTION,self::EPOCH,self::ERROR,self::LEGACY_LIMITS_UNTIL] as $option) {
+                foreach ([Settings::OPTION,self::VERSION_OPTION,self::EPOCH,self::ERROR,self::LEGACY_LIMITS_UNTIL,Security::MONITOR_OPTION,Security::MONITOR_OPTION.'_alerts'] as $option) {
                     delete_option($option);
                     if (get_option($option,null)!==null) { throw new SettingsError('purge','storage_unavailable'); }
                 }
                 Updater::clear();
                 wp_clear_scheduled_hook('ach_wp_accounts_cleanup');
                 wp_clear_scheduled_hook('ach_wp_accounts_cleanup_continue');
-                if (wp_next_scheduled('ach_wp_accounts_cleanup') || wp_next_scheduled('ach_wp_accounts_cleanup_continue')) {
+                wp_clear_scheduled_hook('ach_wp_accounts_security_alert');
+                if (wp_next_scheduled('ach_wp_accounts_cleanup') || wp_next_scheduled('ach_wp_accounts_cleanup_continue') || wp_next_scheduled('ach_wp_accounts_security_alert')) {
                     throw new SettingsError('purge','storage_unavailable');
                 }
             } finally { $wpdb->suppress_errors($old); }

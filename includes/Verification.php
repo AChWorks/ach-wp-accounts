@@ -168,7 +168,7 @@ final class Verification
         $this->query($wpdb->prepare("UPDATE `$table` SET next_at=%d,retire_at=%d WHERE bucket_key=%s",$retire,$retire,$key));
     }
 
-    private function checkRolling(string $scope, int $now, int $window, int $limit, string $reason): void
+    private function rollingCount(string $scope,int $now,int $window): int
     {
         global $wpdb;
         $table = Schema::table('limits');
@@ -177,7 +177,14 @@ final class Verification
             $scope,$now-$window
         ));
         if (!$row) { throw new VerificationError('storage_unavailable'); }
-        if ((int)$row->hits >= $limit) { throw new VerificationError('rate_limited',$reason); }
+        return (int)$row->hits;
+    }
+
+    private function checkRolling(string $scope,int $now,int $window,int $limit,string $reason): int
+    {
+        $count=$this->rollingCount($scope,$now,$window);
+        if ($count >= $limit) { throw new VerificationError('rate_limited',$reason); }
+        return $count;
     }
 
     private function recordRolling(string $scope, int $now, int $window): void
@@ -195,7 +202,7 @@ final class Verification
     }
 
     /** Called inside the challenge transaction, before any provider effect. */
-    private function reserve(string $mobile, string $network): void
+    private function reserve(string $mobile,string $network,string $browser,bool $challengePassed,#[\SensitiveParameter] array $security): bool
     {
         global $wpdb;
         $table = Schema::table('limits');
@@ -213,7 +220,7 @@ final class Verification
         $now = time();
         $site = self::siteScope();
         // Reject a saturated site-hour before making per-client reservations.
-        $this->checkRolling($site,$now,3600,$this->policy->siteHourly,'site_hour');
+        $siteHits=$this->checkRolling($site,$now,3600,$this->policy->siteHourly,'site_hour');
         if (Lifecycle::legacyLimitsUntil() > $now) {
             $this->reserveLegacy($mobile,$network,$now);
         } else {
@@ -225,16 +232,66 @@ final class Verification
         $recipient = $this->digest('rolling-mobile',$mobile);
         $client = $this->digest('rolling-network',$network);
         $this->checkRolling($recipient,$now,3600,$this->policy->mobileHourly,'mobile_hour');
-        $this->checkRolling($client,$now,3600,$this->policy->networkHourly,'network_hour');
-        $this->checkRolling($site,$now,86400,$this->policy->siteDaily,'site_day');
+        $networkHits=$this->checkRolling($client,$now,3600,$this->policy->networkHourly,'network_hour');
+        $dayHits=$this->checkRolling($site,$now,86400,$this->policy->siteDaily,'site_day');
+        $monthHits=0;
         if ($this->policy->siteThirtyDay > 0) {
-            $this->checkRolling($site,$now,$month,$this->policy->siteThirtyDay,'site_thirty_day');
+            $monthHits=$this->checkRolling($site,$now,$month,$this->policy->siteThirtyDay,'site_thirty_day');
+        }
+        // Only browser-originated customer requests carry this server-owned
+        // scope. Test messages remain bounded by the same spend quotas.
+        if ($browser!=='') {
+            $browserScope=$this->digest('rolling-browser',$browser);
+            $browserHits=$this->rollingCount($browserScope,$now,3600);
+            if ($security['mode']!=='off' && !$challengePassed) {
+                $browserRisk=$browserHits >= $security['browserHourly'];
+                $pressure=$siteHits*100 >= $this->policy->siteHourly*$security['pressurePercent'];
+                $networkPressure=$networkHits*100 >= $this->policy->networkHourly*$security['pressurePercent'];
+                // IP volume alone is not suspicion. Site pressure plus local
+                // network concentration or unusually low mature verification
+                // ratio is sufficient only in adaptive mode.
+                $risk=$security['mode']==='emergency' || $browserRisk ||
+                    ($pressure && ($networkPressure || $this->rollingCount($site,$now,300)*100 >= $this->policy->siteHourly*$security['pressurePercent'] ||
+                        $this->lowVerification($now,$security)));
+                if ($risk && Security::configured($security)) {
+                    throw new VerificationError('challenge_required','adaptive');
+                }
+                if ($browserRisk && !Security::configured($security) &&
+                    $this->rollingCount($browserScope,$now,$security['progressiveCooldown'])>0) {
+                    throw new VerificationError('rate_limited','browser_cooldown');
+                }
+            }
+            // Collect bounded pseudonymous browser history even when disabled
+            // so enabling protection cannot reset recent behavior.
+            $this->recordRolling($browserScope,$now,max(3600,$security['progressiveCooldown']));
         }
         $this->recordRolling($recipient,$now,3600);
         $this->recordRolling($client,$now,3600);
         // Anonymous aggregate usage remains available even if a longer
         // allowance is enabled later or challenge/diagnostic rows are erased.
         $this->recordRolling($site,$now,$month);
+        if(!$security['emailAlerts']){return false;}
+        foreach([[$siteHits,$this->policy->siteHourly],[$dayHits,$this->policy->siteDaily],[$monthHits,$this->policy->siteThirtyDay]] as [$used,$limit]){
+            $threshold=$limit*$security['alertPercent'];
+            if($limit>0 && $used*100<$threshold && ($used+1)*100>=$threshold){return true;}
+        }
+        return false;
+    }
+
+    private function lowVerification(int $now,#[\SensitiveParameter] array $security): bool
+    {
+        global $wpdb;
+        $table=Schema::table('challenges');
+        // Mature successful/uncertain customer reservations only. Nonlocking
+        // heuristic; never use this snapshot as an accounting invariant.
+        $row=$this->row($wpdb->prepare(
+            "SELECT COUNT(*) AS total, COALESCE(SUM(verified_at>0),0) AS verified
+             FROM $table WHERE created_at>%d AND created_at<=%d
+             AND purpose IN ('login','link','step_up','password_reset') AND send_state IN ('accepted','uncertain')",
+            $now-3600,$now-600
+        ));
+        return $row && (int)$row->total >= $security['minSample'] &&
+            (int)$row->verified*100 < (int)$row->total*$security['minVerifiedPercent'];
     }
 
     private static function siteScope(): string
@@ -247,6 +304,12 @@ final class Verification
     public function siteUsage(): array
     {
         Settings::requireOperator();
+        return $this->usageSnapshot();
+    }
+
+    /** Internal for the site-owned scheduled monitor. */
+    public function usageSnapshot(): array
+    {
         global $wpdb;
         $table = Schema::table('limits');
         $now = time();
@@ -281,7 +344,7 @@ final class Verification
      * request subject to the same quotas. Network must be derived from trusted
      * server request context (not a caller-controlled forwarding header).
      */
-    public function issue(string $id, string $mobile, string $purpose, #[\SensitiveParameter] string $flow, string $network, MobileCodeDelivery $sender, string $identityRevision = ''): array
+    public function issue(string $id, string $mobile, string $purpose, #[\SensitiveParameter] string $flow, string $network, MobileCodeDelivery $sender, string $identityRevision = '', #[\SensitiveParameter] string $browser = '', bool $challengePassed = false, #[\SensitiveParameter] ?array $security = null): array
     {
         global $wpdb;
         $this->validateContext($id, $purpose, $flow, true);
@@ -289,6 +352,7 @@ final class Verification
             throw new VerificationError('invalid_context');
         }
         $test = str_starts_with($purpose, 'test_');
+        $security ??= Security::defaults();
         $mobile = Mobile::normalize($mobile);
         $ip = inet_pton($network);
         $provider = $sender->id();
@@ -307,6 +371,7 @@ final class Verification
         $codeHash = $test ? '' : $this->digest('code', $id, $mobile, $purpose, $flow, $code);
         $connection = $this->connection();
 
+        $alertDue=false;
         $this->query('START TRANSACTION');
         try {
             // A unique insert serializes concurrent replays without a gap lock.
@@ -330,7 +395,7 @@ final class Verification
                     throw new VerificationError('request_conflict');
                 }
             } else {
-                $this->reserve($mobile, $network);
+                $alertDue=$this->reserve($mobile,$network,$test?'':$browser,$challengePassed,$security);
             }
             // WordPress may reconnect after a lost DB connection. Never enter
             // the external boundary unless the original transaction committed.
@@ -353,6 +418,7 @@ final class Verification
             return $this->publicState($row);
         }
 
+        if($alertDue){Security::scheduleAlert();}
         $start = hrtime(true);
         try {
             $result = $sender->send($mobile, $code, $test ? substr($purpose, 5) : $purpose);

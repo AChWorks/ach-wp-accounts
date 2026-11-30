@@ -142,6 +142,7 @@ final class AdminView
             'woocommerce_unavailable' => __('WooCommerce must be active to enable this checkout requirement.','ach-wp-accounts'),
             'https_required' => __('Open administration over HTTPS to enter provider credentials.','ach-wp-accounts'),
             'confirmation_required' => __('Confirm the requested action first.','ach-wp-accounts'),
+            'challenge_unconfigured'=>__('Configure Turnstile keys before enabling emergency protection.','ach-wp-accounts'),
             'rate_limited' => __('The configured send or verification limit has been reached. Try again later.','ach-wp-accounts'),
             'request_conflict' => __('This test request was already used with different parameters. Reload before starting a new test.','ach-wp-accounts'),
             'invalid_settings' => __('Check the indicated settings field and try again.','ach-wp-accounts'),
@@ -279,6 +280,7 @@ final class AdminView
             'account'=>self::account($settings),
             'appearance'=>self::appearance($settings),
             'sms'=>self::sms($settings),
+            'security'=>self::security($settings),
             'diagnostics'=>self::diagnostics($settings),
             default=>self::general($settings),
         };
@@ -571,9 +573,14 @@ final class AdminView
             }
             echo '</div></div>';
         }
-        echo '</section><section class="ach-admin-panel">';
+        echo '</section>';
+    }
+
+    private static function security(array $s): void
+    {
+        echo '<section class="ach-admin-panel">';
         self::title(__('Verification policy','ach-wp-accounts'));
-        self::startForm('sms','verification',$s,$id);
+        self::startForm('security','verification',$s);
         $policy = array_replace($s['verification'],self::draft('verification'));
         echo '<div class="ach-admin-grid">';
         self::input('codeLifetime',__('Code lifetime (seconds)','ach-wp-accounts'),$policy['codeLifetime'],'number',
@@ -587,18 +594,98 @@ final class AdminView
             'mobileHourly'=>__('SMS per mobile per hour','ach-wp-accounts'),
             'networkHourly'=>__('SMS per network per hour','ach-wp-accounts'),
             'siteHourly'=>__('SMS per site per hour','ach-wp-accounts'),
-            'siteDaily'=>__('SMS per site per day','ach-wp-accounts'),
+            'siteDaily'=>__('SMS per site per 24 hours','ach-wp-accounts'),
+            'siteThirtyDay'=>__('SMS per site per 30 days (0 = off)','ach-wp-accounts'),
             'verifyHourly'=>__('Verification attempts per mobile per hour','ach-wp-accounts'),
         ] as $key=>$label) {
             self::input($key,$label,$policy[$key],'number','',true,true);
         }
         echo '</div></details>';
         self::endForm(__('Save verification policy','ach-wp-accounts'));
+        echo '</section><section class="ach-admin-panel">';
+        self::title(__('Adaptive protection','ach-wp-accounts'));
+        $config=array_replace($s['security'],self::draft('security'));
+        self::startForm('security','security',$s);
+        self::select('mode',__('Protection mode','ach-wp-accounts'),[
+            'off'=>__('Standard limits only','ach-wp-accounts'),
+            'adaptive'=>__('Adaptive protection','ach-wp-accounts'),
+            'emergency'=>__('Emergency: challenge all SMS requests','ach-wp-accounts'),
+        ],$config['mode']);
+        self::paragraph(__('Ordinary traffic needs no security challenge in adaptive mode. Emergency mode requires configured Turnstile keys. All modes retain the SMS limits above.','ach-wp-accounts'));
+        echo '<details class="ach-admin-disclosure"' . (self::draft('security')?' open':'') . '><summary>'.esc_html__('Advanced detection settings','ach-wp-accounts').'</summary><div class="ach-admin-grid">';
+        self::input('browserHourly',__('Browser SMS threshold per hour','ach-wp-accounts'),$config['browserHourly'],'number','',true,true);
+        self::input('progressiveCooldown',__('Suspicious browser resend interval (seconds)','ach-wp-accounts'),$config['progressiveCooldown'],'number',
+            __('Used when Turnstile is not configured.','ach-wp-accounts'),true,true);
+        self::input('pressurePercent',__('Site/network pressure (%)','ach-wp-accounts'),$config['pressurePercent'],'number','',true,true);
+        self::input('minSample',__('Minimum mature verification sample','ach-wp-accounts'),$config['minSample'],'number','',true,true);
+        self::input('minVerifiedPercent',__('Low verification ratio (%)','ach-wp-accounts'),$config['minVerifiedPercent'],'number','',true,true);
+        echo '</div></details><h3>Cloudflare Turnstile</h3>';
+        self::input('siteKey',__('Site key','ach-wp-accounts'),$config['siteKey'],'text','',true);
+        self::input('turnstile_secret',__('Secret key','ach-wp-accounts'),'','password',$s['security']['configured']?
+            __('Saved — leave blank to keep','ach-wp-accounts'):__('Not saved','ach-wp-accounts'),true);
+        self::checkbox('clear_turnstile',__('Remove saved Turnstile secret','ach-wp-accounts'),false);
+        self::paragraph(__('The external security widget loads only when required. If it is unavailable, required challenges cannot be bypassed.','ach-wp-accounts'));
+        if(!$s['security']['configured']){self::paragraph(__('Without Turnstile keys, adaptive protection uses browser pacing and hard limits only.','ach-wp-accounts'));}
+        echo '<h3>'.esc_html__('Trusted proxies','ach-wp-accounts').'</h3>';
+        self::textarea('trustedProxies',__('Trusted proxy addresses or CIDRs (one per line)','ach-wp-accounts'),
+            is_array($config['trustedProxies'])?implode("\n",$config['trustedProxies']):$config['trustedProxies'],
+            __('Leave empty when the web server already resolves the client IP. Only enter verified proxies that overwrite or append the forwarding chain.','ach-wp-accounts'),true);
+        self::endForm(__('Save protection settings','ach-wp-accounts'));
+        echo '</section><section class="ach-admin-panel">';
+        self::title(__('Notifications','ach-wp-accounts'));
+        $config=array_replace($s['security'],self::draft('monitoring'));
+        self::startForm('security','monitoring',$s);
+        self::checkbox('emailAlerts',__('Send security alerts to the site administrator email','ach-wp-accounts'),(string)$config['emailAlerts']==='1','',true);
+        self::input('alertPercent',__('SMS usage warning (%)','ach-wp-accounts'),$config['alertPercent'],'number','',true,true);
+        self::checkbox('monitorCredit',__('Check active provider credit hourly without sending SMS','ach-wp-accounts'),(string)$config['monitorCredit']==='1','',true);
+        self::input('creditWarning',__('Provider credit warning (0 = off)','ach-wp-accounts'),$config['creditWarning'],'number',
+            __('Use the units reported by the provider account.','ach-wp-accounts'),true,true);
+        self::endForm(__('Save notification settings','ach-wp-accounts'));
         echo '</section>';
     }
 
     private static function diagnostics(array $s): void
     {
+        $usage=(new Verification())->siteUsage();
+        echo '<section class="ach-admin-panel">';
+        self::title(__('SMS usage','ach-wp-accounts'));
+        self::paragraph(__('Reserved dispatch attempts, not confirmed delivery or monetary cost.','ach-wp-accounts'));
+        echo '<dl class="ach-admin-readiness">';
+        foreach (['last_hour'=>['siteHourly',__('Last hour','ach-wp-accounts')],
+            'last_24_hours'=>['siteDaily',__('Last 24 hours','ach-wp-accounts')],
+            'last_30_days'=>['siteThirtyDay',__('Last 30 days','ach-wp-accounts')]] as $key=>[$limit,$label]) {
+            $value=$usage[$key]===null?__('Unavailable','ach-wp-accounts'):number_format_i18n($usage[$key]);
+            $maximum=$s['verification'][$limit];
+            $value.=' / '.($maximum>0?number_format_i18n($maximum):__('Off','ach-wp-accounts'));
+            printf('<div><dt>%s</dt><dd>%s</dd></div>',esc_html($label),esc_html($value));
+        }
+        echo '</dl>';
+        if($usage['pre_upgrade_history_missing']){
+            self::paragraph(__('Usage before the security upgrade is not included. Existing limits remain protected during the transition.','ach-wp-accounts'));
+        }
+        self::paragraph(sprintf(__('Updated: %s','ach-wp-accounts'),self::time($usage['as_of'])));
+        $credit=Security::creditStatus();
+        self::title(__('Provider credit','ach-wp-accounts'));
+        if($credit['value']===null){
+            self::paragraph(__('No confirmed credit reading. Run a provider connection test or enable periodic monitoring.','ach-wp-accounts'));
+        }else{
+            self::paragraph(sprintf(__('Provider-reported credit: %s (provider units)','ach-wp-accounts'),$credit['value']));
+        }
+        if($credit['as_of']>0){
+            self::paragraph(sprintf(__('Last credit check: %s','ach-wp-accounts'),self::time($credit['as_of'])));
+        }
+        if($credit['stale']){self::paragraph(__('Credit data is stale or unavailable.','ach-wp-accounts'));}
+        if($credit['value']!==null && !$credit['stale'] && $s['security']['creditWarning']>0 &&
+            (float)$credit['value']<=$s['security']['creditWarning']){
+            self::notice(__('Provider credit is below the configured warning threshold.','ach-wp-accounts'));
+        }
+        foreach(['last_hour'=>'siteHourly','last_24_hours'=>'siteDaily','last_30_days'=>'siteThirtyDay'] as $key=>$limit){
+            if($s['verification'][$limit]>0 && $usage[$key]!==null &&
+                $usage[$key]*100 >= $s['verification'][$limit]*$s['security']['alertPercent']){
+                self::notice(__('SMS usage has reached the configured warning threshold.','ach-wp-accounts'));break;
+            }
+        }
+        echo '</section>';
         $categories = ['sms'=>__('SMS','ach-wp-accounts'),'connection'=>__('Connection','ach-wp-accounts'),'account'=>__('Account operations','ach-wp-accounts')];
         $states = ['accepted'=>__('Accepted','ach-wp-accounts'),'failed'=>__('Failed','ach-wp-accounts'),'uncertain'=>__('Uncertain','ach-wp-accounts')];
         $filters = [];

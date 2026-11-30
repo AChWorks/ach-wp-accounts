@@ -46,6 +46,7 @@ final class Settings
                 'mobileHourly' => 5, 'networkHourly' => 60,
                 'siteHourly' => 300, 'siteDaily' => 2000, 'verifyHourly' => 25, 'siteThirtyDay' => 0,
             ],
+            'security'=>Security::defaults(),
             'diagnostics_retention_hours' => 24,
         ];
     }
@@ -226,6 +227,7 @@ final class Settings
             'selected_provider' => $s['selected_provider'],
             'providers' => (object)$providers,
             'verification' => self::validatePolicy($s['verification']),
+            'security'=>Security::publicConfig($s['security']),
             'diagnostics_retention_hours' => $s['diagnostics_retention_hours'],
         ];
     }
@@ -358,7 +360,7 @@ final class Settings
             throw new SettingsError('schema','schema_unsupported');
         }
         global $wpdb;
-        self::keys($patch, [...self::booleanKeys(),'selected_provider','providers','verification','diagnostics_retention_hours','registration_fields','appearance'], '');
+        self::keys($patch, [...self::booleanKeys(),'selected_provider','providers','verification','diagnostics_retention_hours','registration_fields','appearance','security'], '');
         // Read the exact stored option row rather than a stale object-cache
         // value. WordPress update_option has no expected-value precondition.
         $previous = $wpdb->suppress_errors(true);
@@ -418,6 +420,9 @@ final class Settings
                     throw new SettingsError('verification');
                 }
                 $next['verification'] = self::validatePolicy(array_replace($next['verification'], $patch['verification']));
+            }
+            if (array_key_exists('security',$patch)) {
+                $next['security']=Security::merge($next['security'],$patch['security'],$writeCredentials);
             }
             if (array_key_exists('diagnostics_retention_hours', $patch)) {
                 $next['diagnostics_retention_hours'] = self::integer($patch['diagnostics_retention_hours'], 1, 168, 'diagnostics_retention_hours');

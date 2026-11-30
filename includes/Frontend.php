@@ -183,6 +183,9 @@ final class Frontend
             'unavailable' => __('Mobile verification is temporarily unavailable.', 'ach-wp-accounts'),
             'retry' => __('Retry request', 'ach-wp-accounts'),
             'send' => __('Get verification code', 'ach-wp-accounts'),
+            'challenge_required'=>__('Complete the security check before requesting a code.','ach-wp-accounts'),
+            'challenge_complete'=>__('Security check complete. Request your code.','ach-wp-accounts'),
+            'challenge_unavailable'=>__('Security check is temporarily unavailable. Try again or use another available sign-in method.','ach-wp-accounts'),
             'continue' => __('Verify and continue', 'ach-wp-accounts'),
             'resend' => __('Send a new code', 'ach-wp-accounts'),
             'expired' => __('The code has expired. Request a new one.', 'ach-wp-accounts'),
@@ -292,6 +295,7 @@ final class Frontend
                     <?php echo FormField::render($id.'-reset-new',__('New password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-reset-new'=>true,'disabled'=>true],'password',true); ?>
                     <?php echo FormField::render($id.'-reset-confirm',__('Confirm new password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-reset-confirm'=>true,'disabled'=>true],'password',true); ?>
                 </div>
+                <div data-ach-challenge hidden style="max-width:100%"></div>
                 <div class="ach-accounts-utility">
                     <bdi dir="ltr" data-ach-masked hidden></bdi>
                     <button type="button" class="ach-accounts-link" data-ach-resend hidden><?php echo esc_html($strings['resend']); ?></button>

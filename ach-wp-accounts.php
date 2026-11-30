@@ -28,6 +28,7 @@ require_once __DIR__ . '/includes/Mobile.php';
 require_once __DIR__ . '/includes/Messaging.php';
 require_once __DIR__ . '/includes/Providers.php';
 require_once __DIR__ . '/includes/Verification.php';
+require_once __DIR__ . '/includes/Security.php';
 require_once __DIR__ . '/includes/Settings.php';
 require_once __DIR__ . '/includes/Diagnostics.php';
 require_once __DIR__ . '/includes/Operations.php';
@@ -73,4 +74,6 @@ add_action('clear_auth_cookie', [\ACh\WPAccounts\SessionProof::class, 'logout'])
 
 \ACh\WPAccounts\Lifecycle::hooks(__FILE__);
 add_action('ach_wp_accounts_cleanup', [\ACh\WPAccounts\Schema::class, 'cleanup']);
+add_action('ach_wp_accounts_cleanup', [\ACh\WPAccounts\Security::class, 'monitor']);
+add_action('ach_wp_accounts_security_alert',static fn()=>\ACh\WPAccounts\Security::monitor(false));
 add_action('ach_wp_accounts_cleanup_continue', [\ACh\WPAccounts\Schema::class, 'cleanup']);

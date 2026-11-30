@@ -9,6 +9,28 @@
         }
     }
 
+    // Load the vendor script only after the server requires a challenge.
+    let turnstileLoading;
+    function loadTurnstile() {
+        if (window.turnstile?.render) return Promise.resolve(window.turnstile);
+        if (!turnstileLoading) {
+            turnstileLoading = new Promise((resolve,reject) => {
+                const script=document.createElement('script');
+                script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+                script.async=true;
+                const fail=()=>{clearTimeout(timer);script.remove();reject(new Error('challenge_unavailable'));};
+                const timer=setTimeout(fail,12000);
+                script.onerror=fail;
+                script.onload=()=>{
+                    if(!window.turnstile?.ready){fail();return;}
+                    window.turnstile.ready(()=>{clearTimeout(timer);resolve(window.turnstile);});
+                };
+                document.head.append(script);
+            }).catch(error=>{turnstileLoading=null;throw error;});
+        }
+        return turnstileLoading;
+    }
+
     async function accountRequest(endpoint, context, strings, operation, values = {}) {
         const url = local(endpoint);
         if (!url) throw new RequestError('invalid_context', strings.unavailable);
@@ -111,6 +133,7 @@
         let purpose = initialPurpose;
         let phase = 'start';
         let ticket = '';
+        let challengeToken='', challengeWidget=null, challengeGeneration=0;
         let proof = '';
         let profileIntent = '';
         let flowMobile = '';
@@ -133,12 +156,12 @@
         let pageAuthenticated = document.body.classList.contains('logged-in');
         controllers.set(root,{
             clearCredentials,
-            dispose(){disposed=true;stopTimer();ticket='';proof='';clearCredentials();clearContinuations();}
+            dispose(){disposed=true;stopTimer();clearChallenge();ticket='';proof='';clearCredentials();clearContinuations();}
         });
         const capabilities=()=>model?.capabilities||initialCapabilities;
         // Edit belongs to the current form; cancel/close remains independent.
         function hideForm() {
-            form.hidden=true;
+            clearChallenge();form.hidden=true;
             edit.hidden=true;
         }
 
@@ -683,7 +706,7 @@
             }
         }
         function mode(next, { focus = false, forcePassword = false } = {}) {
-            stopTimer();clearSuccess();clearContinuations();hideMethods();
+            stopTimer();clearChallenge();clearSuccess();clearContinuations();hideMethods();
             purpose = next;
             forceLinkPassword = forcePassword;
             const cap=capabilities();
@@ -734,6 +757,7 @@
         }
 
         function codeMode(result) {
+            clearChallenge();
             phase = 'code';
             expiresAt = Date.now() + Math.max(0, Number(result.expires_in) || 0) * 1000;
             resendAt = Date.now() + Math.max(0, Number(result.retry_after) || 0) * 1000;
@@ -812,6 +836,65 @@
             }
         }
 
+        function clearChallenge() {
+            ++challengeGeneration;
+            challengeToken='';
+            if(challengeWidget!==null){
+                try{window.turnstile?.remove(challengeWidget);}catch(_){}
+            }
+            challengeWidget=null;
+            const panel=get('challenge');
+            if(panel){panel.replaceChildren();panel.hidden=true;}
+        }
+
+        async function showChallenge(result) {
+            clearChallenge();
+            if(typeof result.sitekey!=='string'||!result.sitekey||typeof result.binding!=='string'||!result.binding){
+                throw new RequestError('challenge_unavailable',strings.challenge_unavailable);
+            }
+            const generation=challengeGeneration;
+            const currentTicket=ticket;
+            submit.textContent=strings.send;
+            mobile.readOnly=true;
+            setField(get('password-field'),password,false);
+            clearPassword();
+            edit.hidden=purpose==='step_up';
+            announce(strings.challenge_required,'warning');
+            const panel=get('challenge');
+            try {
+                const api=await loadTurnstile();
+                if(disposed||generation!==challengeGeneration||ticket!==currentTicket)return;
+                panel.hidden=false;
+                const handle=api.render(panel,{
+                    sitekey:result.sitekey,action:'ach_otp',cData:result.binding,
+                    theme:'auto',size:panel.clientWidth<300?'compact':'flexible','response-field':false,
+                    callback(token){
+                        if(generation!==challengeGeneration)return;
+                        challengeToken=token;announce(strings.challenge_complete);
+                    },
+                    'expired-callback'(){
+                        if(generation!==challengeGeneration)return;
+                        challengeToken='';announce(strings.challenge_required,'warning');
+                    },
+                    'error-callback'(){
+                        if(generation===challengeGeneration){
+                            clearChallenge();announce(strings.challenge_unavailable,'error');
+                        }
+                        return true;
+                    },
+                    'timeout-callback'(){
+                        if(generation===challengeGeneration){
+                            clearChallenge();announce(strings.challenge_unavailable,'error');
+                        }
+                    },
+                });
+                if(generation===challengeGeneration){challengeWidget=handle;}else{api.remove(handle);}
+            } catch(_) {
+                clearChallenge();
+                throw new RequestError('challenge_unavailable',strings.challenge_unavailable);
+            }
+        }
+
         async function send() {
             // A lost HTTP response is not evidence of failed delivery. Keep the
             // ticket and retry that exact issue request, never silently resend.
@@ -833,7 +916,15 @@
                 clearPassword();
                 phase = 'issue';
             }
-            const result = await request('issue', { ticket });
+            if(challengeWidget!==null&&!challengeToken){
+                announce(strings.challenge_required,'warning');return;
+            }
+            // Never reuse a redeemed token. A lost response first reconciles
+            // the same ticket; if no send was reserved, a fresh widget follows.
+            const token=challengeToken;
+            clearChallenge();
+            const result=await request('issue',{ticket,...(token?{challenge_token:token}:{})});
+            if(result.state==='challenge_required'){await showChallenge(result);return;}
             if(!['accepted','failed','uncertain'].includes(result.state))throw new RequestError('network',strings.network);
             codeMode(result);
         }
@@ -878,7 +969,7 @@
             }
             if (error.code === 'identity_changed' || error.code === 'invalid_context' || (['profile_fields','reset_fields'].includes(phase)&&error.code==='invalid_proof')) {
                 ticket = '';proof='';
-                clearCredentials();
+                clearChallenge();clearCredentials();
                 get('retry').hidden = false;
                 submit.hidden = true;
                 resend.hidden = true;

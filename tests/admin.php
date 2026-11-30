@@ -186,7 +186,7 @@ adminCheck(str_contains($receiptHtml,'does not confirm delivery') && str_contain
 $policy=Settings::read()['verification'];
 $policy=array_map('strval',$policy);
 $policy['cooldown']='۲۵';
-Admin::process('sms',postAdmin('verification',$policy));
+Admin::process('security',postAdmin('verification',$policy));
 adminCheck(Settings::policy()->cooldown===25,'Verification policy input not applied');
 adminError(fn()=>Admin::process('sms',$test),'settings_conflict');
 adminCheck($calls===2,'Stale test sent SMS');

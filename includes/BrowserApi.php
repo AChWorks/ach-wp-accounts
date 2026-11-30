@@ -153,6 +153,8 @@ final class BrowserApi
     {
         return match ($code) {
             'rate_limited', 'reauthentication_unavailable' => [429, __('Too many requests. Please try again later.', 'ach-wp-accounts')],
+            'challenge_invalid' => [400, __('Security check failed. Please try again.', 'ach-wp-accounts')],
+            'challenge_unavailable' => [503, __('Security check is temporarily unavailable. Try again or use another available sign-in method.', 'ach-wp-accounts')],
             'invalid_proof' => [400, __('The code is invalid or has expired. Please check the code or request a new one.', 'ach-wp-accounts')],
             'identity_changed' => [409, __('Your account or mobile number changed. Please start again.', 'ach-wp-accounts')],
             'identity_conflict' => [409, __('This mobile number cannot be linked to this account. Please use your existing account or contact support.', 'ach-wp-accounts')],
@@ -211,7 +213,7 @@ final class BrowserApi
                 case 'issue':
                     $result = $flow->issue(
                         self::browser(false), self::input('ticket', 2048),
-                        (string)($_SERVER['REMOTE_ADDR'] ?? ''), self::sender()
+                        Security::network($_SERVER), self::sender(), self::input('challenge_token',2048,false)
                     );
                     break;
                 case 'complete':
