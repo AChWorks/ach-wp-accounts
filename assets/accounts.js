@@ -9,6 +9,47 @@
         }
     }
 
+    // Load the vendor script only after the server requires a challenge.
+    let turnstileLoading;
+    function loadTurnstile() {
+        if (window.turnstile?.render) return Promise.resolve(window.turnstile);
+        if (!turnstileLoading) {
+            turnstileLoading = new Promise((resolve,reject) => {
+                const script=document.createElement('script');
+                script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+                script.async=true;
+                const fail=()=>{clearTimeout(timer);script.remove();reject(new Error('challenge_unavailable'));};
+                const timer=setTimeout(fail,12000);
+                script.onerror=fail;
+                script.onload=()=>{
+                    if(!window.turnstile?.ready){fail();return;}
+                    window.turnstile.ready(()=>{clearTimeout(timer);resolve(window.turnstile);});
+                };
+                document.head.append(script);
+            }).catch(error=>{turnstileLoading=null;throw error;});
+        }
+        return turnstileLoading;
+    }
+
+    // Only suspicious flows require work. Bounded batches use native
+    // asynchronous SHA-256, yield between batches, and stop on cancellation.
+    async function solveLocal(seed,bits,active) {
+        const subtle=window.crypto?.subtle;
+        if(!subtle||!/^[0-9a-f]{64}$/.test(seed)||!Number.isInteger(bits)||bits<10||bits>18)throw new Error('challenge_unavailable');
+        const encoder=new TextEncoder(), bytes=Math.floor(bits/8), rest=bits%8;
+        for(let first=0;active();first+=64){
+            const hashes=await Promise.all(Array.from({length:64},(_,i)=>subtle.digest('SHA-256',encoder.encode(seed+':'+(first+i)))));
+            if(!active())return null;
+            for(let i=0;i<hashes.length;i++){
+                const digest=new Uint8Array(hashes[i]);
+                if(digest.slice(0,bytes).every(v=>v===0)&&(!rest||(digest[bytes]>>(8-rest))===0))return String(first+i);
+            }
+            // Allow edits, navigation and low-power browsers to remain responsive.
+            await new Promise(resolve=>setTimeout(resolve,0));
+        }
+        return null;
+    }
+
     async function accountRequest(endpoint, context, strings, operation, values = {}) {
         const url = local(endpoint);
         if (!url) throw new RequestError('invalid_context', strings.unavailable);
@@ -111,6 +152,7 @@
         let purpose = initialPurpose;
         let phase = 'start';
         let ticket = '';
+        let challengeToken='', challengeWidget=null, challengeGeneration=0, localChallenge=null;
         let proof = '';
         let profileIntent = '';
         let flowMobile = '';
@@ -133,12 +175,12 @@
         let pageAuthenticated = document.body.classList.contains('logged-in');
         controllers.set(root,{
             clearCredentials,
-            dispose(){disposed=true;stopTimer();ticket='';proof='';clearCredentials();clearContinuations();}
+            dispose(){disposed=true;stopTimer();clearChallenge();ticket='';proof='';clearCredentials();clearContinuations();}
         });
         const capabilities=()=>model?.capabilities||initialCapabilities;
         // Edit belongs to the current form; cancel/close remains independent.
         function hideForm() {
-            form.hidden=true;
+            clearChallenge();form.hidden=true;
             edit.hidden=true;
         }
 
@@ -652,6 +694,7 @@
         function clearCredentials() {
             clearPassword();
             code.value = '';
+            const trap=get('contact-reference');if(trap)trap.value='';
             for (const name of ['new-password','confirm-password','reset-new','reset-confirm']) {
                 clearPasswordInput(get(name));
             }
@@ -683,7 +726,7 @@
             }
         }
         function mode(next, { focus = false, forcePassword = false } = {}) {
-            stopTimer();clearSuccess();clearContinuations();hideMethods();
+            stopTimer();clearChallenge();clearSuccess();clearContinuations();hideMethods();
             purpose = next;
             forceLinkPassword = forcePassword;
             const cap=capabilities();
@@ -734,6 +777,7 @@
         }
 
         function codeMode(result) {
+            clearChallenge();
             phase = 'code';
             expiresAt = Date.now() + Math.max(0, Number(result.expires_in) || 0) * 1000;
             resendAt = Date.now() + Math.max(0, Number(result.retry_after) || 0) * 1000;
@@ -812,6 +856,105 @@
             }
         }
 
+        function clearChallenge() {
+            ++challengeGeneration;
+            challengeToken='';
+            localChallenge=null;
+            if(challengeWidget!==null){
+                try{window.turnstile?.remove(challengeWidget);}catch(_){}
+            }
+            challengeWidget=null;
+            const panel=get('challenge');
+            if(panel){panel.replaceChildren();panel.hidden=true;}
+        }
+
+        async function showChallenge(result) {
+            clearChallenge();
+            const generation=challengeGeneration;
+            const currentTicket=ticket;
+            submit.textContent=strings.send;
+            mobile.readOnly=true;
+            setField(get('password-field'),password,false);
+            clearPassword();
+            edit.hidden=purpose==='step_up';
+            announce(strings.challenge_required,'warning');
+            const panel=get('challenge');
+            if(result.provider==='local'){
+                desc.hidden=true;
+                panel.hidden=false;
+                const state={nonce:null,answer:null,expected:null};
+                localChallenge=state;
+                if(result.question!==undefined){
+                    if(!Array.isArray(result.question)||result.question.length!==2||!result.question.every(n=>Number.isInteger(n)&&n>=2&&n<=9)){
+                        clearChallenge();throw new RequestError('challenge_unavailable',strings.challenge_unavailable);
+                    }
+                    panel.append(get('local-question').content.cloneNode(true));
+                    panel.querySelector('[data-ach-question-text]').textContent=result.question.join(' + ')+' = ?';
+                    state.expected=String(result.question[0]+result.question[1]);
+                    state.answer=panel.querySelector('[data-ach-challenge-answer]');
+                    state.answer.addEventListener('input',()=>state.answer.removeAttribute('aria-invalid'));
+                    state.answer.focus();
+                }
+                announce(strings.challenge_work);
+                const active=()=>!disposed&&generation===challengeGeneration&&ticket===currentTicket;
+                if(!Number.isInteger(result.expires_in)||result.expires_in<=0){
+                    clearChallenge();throw new RequestError('invalid_context',strings.challenge_expired);
+                }
+                const deadline=performance.now()+result.expires_in*1000;
+                // Bound work by the existing signed flow lifetime, not a new
+                // arbitrary timeout. Editing/dismissal stops all pending work.
+                solveLocal(result.seed,result.bits,()=>active()&&performance.now()<deadline).then(nonce=>{
+                    if(!active())return;
+                    if(nonce===null){
+                        clearChallenge();failure(new RequestError('invalid_context',strings.challenge_expired));return;
+                    }
+                    state.nonce=nonce;
+                    announce(state.answer?strings.challenge_required:strings.challenge_complete);
+                    // The user already requested a code. Work-only mode
+                    // continues automatically without an extra click.
+                    if(!state.answer&&!busy)void submitFlow();
+                }).catch(()=>{
+                    if(active()){clearChallenge();announce(strings.challenge_unavailable,'error');}
+                });
+                return;
+            }
+            if(result.provider!=='turnstile'||typeof result.sitekey!=='string'||!result.sitekey||typeof result.binding!=='string'||!result.binding){
+                throw new RequestError('challenge_unavailable',strings.challenge_unavailable);
+            }
+            try {
+                const api=await loadTurnstile();
+                if(disposed||generation!==challengeGeneration||ticket!==currentTicket)return;
+                panel.hidden=false;
+                const handle=api.render(panel,{
+                    sitekey:result.sitekey,action:'ach_otp',cData:result.binding,
+                    theme:'auto',size:panel.clientWidth<300?'compact':'flexible','response-field':false,
+                    callback(token){
+                        if(generation!==challengeGeneration)return;
+                        challengeToken=token;announce(strings.challenge_complete);
+                    },
+                    'expired-callback'(){
+                        if(generation!==challengeGeneration)return;
+                        challengeToken='';announce(strings.challenge_required,'warning');
+                    },
+                    'error-callback'(){
+                        if(generation===challengeGeneration){
+                            clearChallenge();announce(strings.challenge_unavailable,'error');
+                        }
+                        return true;
+                    },
+                    'timeout-callback'(){
+                        if(generation===challengeGeneration){
+                            clearChallenge();announce(strings.challenge_unavailable,'error');
+                        }
+                    },
+                });
+                if(generation===challengeGeneration){challengeWidget=handle;}else{api.remove(handle);}
+            } catch(_) {
+                clearChallenge();
+                throw new RequestError('challenge_unavailable',strings.challenge_unavailable);
+            }
+        }
+
         async function send() {
             // A lost HTTP response is not evidence of failed delivery. Keep the
             // ticket and retry that exact issue request, never silently resend.
@@ -824,7 +967,8 @@
                 flowMobile = purpose==='step_up' && !checkout ? '' : entered;
                 if (checkout && pending) pending.proofMobile = entered;
                 const started = await request('start', { purpose, mobile: entered, password: password.value,
-                    login: purpose === 'recover' ? login.value : '', contact_email: checkout ? billingEmail() : '' });
+                    login: purpose === 'recover' ? login.value : '', contact_email: checkout ? billingEmail() : '',
+                    contact_reference:get('contact-reference')?.value||'' });
                 if(typeof started.ticket!=='string'||!started.ticket||typeof started.masked_mobile!=='string'){
                     throw new RequestError('network',strings.network);
                 }
@@ -833,7 +977,26 @@
                 clearPassword();
                 phase = 'issue';
             }
-            const result = await request('issue', { ticket });
+            if(localChallenge){
+                if(localChallenge.nonce===null){announce(strings.challenge_work);return;}
+                const answer=(localChallenge.answer?.value||'').trim().replace(/[۰-۹٠-٩]/g,c=>String(c.charCodeAt(0)-(c.charCodeAt(0)>=1776?1776:1632)));
+                if(localChallenge.answer&&!/^[0-9]{1,2}$/.test(answer)){
+                    localChallenge.answer.setAttribute('aria-invalid','true');localChallenge.answer.focus();announce(strings.challenge_answer_required,'error');return;
+                }
+                if(localChallenge.answer&&String(Number(answer))!==localChallenge.expected){
+                    localChallenge.answer.setAttribute('aria-invalid','true');localChallenge.answer.focus();announce(strings.challenge_wrong_answer,'error');return;
+                }
+                challengeToken='local:'+localChallenge.nonce+':'+(localChallenge.answer?String(Number(answer)):'');
+            }
+            if(challengeWidget!==null&&!challengeToken){
+                announce(strings.challenge_required,'warning');return;
+            }
+            // Never reuse a redeemed token. A lost response first reconciles
+            // the same ticket; if no send was reserved, a fresh widget follows.
+            const token=challengeToken;
+            clearChallenge();
+            const result=await request('issue',{ticket,...(token?{challenge_token:token}:{})});
+            if(result.state==='challenge_required'){await showChallenge(result);return;}
             if(!['accepted','failed','uncertain'].includes(result.state))throw new RequestError('network',strings.network);
             codeMode(result);
         }
@@ -878,7 +1041,7 @@
             }
             if (error.code === 'identity_changed' || error.code === 'invalid_context' || (['profile_fields','reset_fields'].includes(phase)&&error.code==='invalid_proof')) {
                 ticket = '';proof='';
-                clearCredentials();
+                clearChallenge();clearCredentials();
                 get('retry').hidden = false;
                 submit.hidden = true;
                 resend.hidden = true;
@@ -943,7 +1106,7 @@
         }
 
         async function submitFlow(event) {
-            event.preventDefault();
+            event?.preventDefault();
             if (busy || disposed || root.closest('[data-ach-auth-shell],[data-ach-embedded]')?.getAttribute('aria-busy')==='true' || ['failed','success','uncertain'].includes(phase) || (checkout && !pending)) return;
             if (checkout) {
                 for (const input of [mobile,login,password,code,...root.querySelectorAll('[data-ach-name]')]) {

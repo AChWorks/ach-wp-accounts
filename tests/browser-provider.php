@@ -20,6 +20,16 @@ add_action('wp_enqueue_scripts',static function(): void {
 },1000);
 
 add_filter('pre_http_request',static function($pre,$args,$url) {
+    if ($url==='https://challenges.cloudflare.com/turnstile/v0/siteverify') {
+        if(get_option('fixture_turnstile_state')==='offline'){return new WP_Error('fixture_offline');}
+        $body=$args['body'];
+        if(is_string($body)){parse_str($body,$body);}
+        $ok=($body['secret']??'')==='fixture-turnstile-secret' &&
+            preg_match('/\Afixture-token-([0-9a-f]{32})\z/D',$body['response']??'',$match);
+        return ['response'=>['code'=>200],'body'=>wp_json_encode([
+            'success'=>(bool)$ok,'hostname'=>'127.0.0.1','action'=>'ach_otp','cdata'=>$ok?$match[1]:'',
+        ])];
+    }
     if (str_ends_with($url,'/verify/lookup.json') && str_contains($url,'fixture-only-key')) {
         $body=$args['body'];
         if (is_string($body)) { parse_str($body,$body); }

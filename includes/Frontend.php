@@ -183,6 +183,13 @@ final class Frontend
             'unavailable' => __('Mobile verification is temporarily unavailable.', 'ach-wp-accounts'),
             'retry' => __('Retry request', 'ach-wp-accounts'),
             'send' => __('Get verification code', 'ach-wp-accounts'),
+            'challenge_required'=>__('Complete the security check before requesting a code.','ach-wp-accounts'),
+            'challenge_work'=>__('Checking your browser…','ach-wp-accounts'),
+            'challenge_expired'=>__('Security check expired. Please start again.','ach-wp-accounts'),
+            'challenge_wrong_answer'=>__('The answer is incorrect. Please try again.','ach-wp-accounts'),
+            'challenge_answer_required'=>__('Enter the answer to the security question.','ach-wp-accounts'),
+            'challenge_complete'=>__('Security check complete. Request your code.','ach-wp-accounts'),
+            'challenge_unavailable'=>__('Security check is temporarily unavailable. Try again or use another available sign-in method.','ach-wp-accounts'),
             'continue' => __('Verify and continue', 'ach-wp-accounts'),
             'resend' => __('Send a new code', 'ach-wp-accounts'),
             'expired' => __('The code has expired. Request a new one.', 'ach-wp-accounts'),
@@ -292,6 +299,12 @@ final class Frontend
                     <?php echo FormField::render($id.'-reset-new',__('New password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-reset-new'=>true,'disabled'=>true],'password',true); ?>
                     <?php echo FormField::render($id.'-reset-confirm',__('Confirm new password','ach-wp-accounts'),['type'=>'password','autocomplete'=>'new-password','data-ach-reset-confirm'=>true,'disabled'=>true],'password',true); ?>
                 </div>
+                <div hidden aria-hidden="true"><input type="text" data-ach-contact-reference tabindex="-1" autocomplete="off"></div>
+                <div data-ach-challenge hidden style="max-width:100%"></div>
+                <template data-ach-local-question>
+                    <p id="<?php echo esc_attr($id.'-challenge-question'); ?>" data-ach-question-text dir="ltr"></p>
+                    <?php echo FormField::render($id.'-challenge-answer',__('Answer the security question','ach-wp-accounts'),['type'=>'text','inputmode'=>'numeric','autocomplete'=>'off','aria-describedby'=>$id.'-challenge-question','data-ach-challenge-answer'=>true],'code'); ?>
+                </template>
                 <div class="ach-accounts-utility">
                     <bdi dir="ltr" data-ach-masked hidden></bdi>
                     <button type="button" class="ach-accounts-link" data-ach-resend hidden><?php echo esc_html($strings['resend']); ?></button>

@@ -206,6 +206,9 @@
 }
 /* Feedback is independent of the active theme's button/accent palette.
    Text conveys the result; color is an additional cue, never its only meaning. */
+/* The inline local question inherits the existing form typography; only the
+   arithmetic run is centered and isolated from the surrounding direction. */
+.ach-accounts [data-ach-question-text] { text-align:center; font-variant-numeric:tabular-nums; }
 .ach-accounts [data-ach-status]:empty,
 .ach-accounts [data-ach-recovery-status]:empty,
 .ach-accounts [data-ach-success-message]:empty { display:none; }

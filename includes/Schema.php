@@ -6,7 +6,7 @@ defined('ABSPATH') || exit;
 /** Plugin-owned site tables. No destructive deactivation or uninstall. */
 final class Schema
 {
-    public const VERSION = 1;
+    public const VERSION = 2;
     public const TABLES = ['identities','challenges','limits','session_proofs','events','recovery_emails'];
 
     public static function table(string $name): string
@@ -24,7 +24,6 @@ final class Schema
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $identities = self::table('identities');
         $challenges = self::table('challenges');
-        $limits = self::table('limits');
         $collation = $wpdb->get_charset_collate();
 
         // User IDs remain owned by WordPress. No billing field is an identity.
@@ -69,14 +68,7 @@ final class Schema
             KEY chronology (created_at,id),
             KEY retire_at (retire_at)
         ) ENGINE=InnoDB $collation;";
-        $definitions[] = "CREATE TABLE $limits (
-            bucket_key char(64) NOT NULL,
-            hits int(10) unsigned NOT NULL DEFAULT 0,
-            next_at bigint(20) unsigned NOT NULL DEFAULT 0,
-            retire_at bigint(20) unsigned NOT NULL,
-            PRIMARY KEY  (bucket_key),
-            KEY retire_at (retire_at)
-        ) ENGINE=InnoDB $collation;";
+        $definitions[] = self::limitsDefinition();
 
         $events = self::table('events');
         $definitions[] = "CREATE TABLE $events (
@@ -123,6 +115,35 @@ final class Schema
             if ($create) { dbDelta($definition); }
             self::verify($definition);
         }
+    }
+
+    private static function limitsDefinition(bool $rolling = true): string
+    {
+        global $wpdb;
+        $table = self::table('limits');
+        $collation = $wpdb->get_charset_collate();
+        $columns = $rolling ? "
+            scope_key char(64) NOT NULL DEFAULT '',
+            occurred_at bigint(20) unsigned NOT NULL DEFAULT 0," : '';
+        $index = $rolling ? "\n            KEY scope_created (scope_key,occurred_at)," : '';
+        return "CREATE TABLE $table (
+            bucket_key char(64) NOT NULL,
+            hits int(10) unsigned NOT NULL DEFAULT 0,
+            next_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            retire_at bigint(20) unsigned NOT NULL,$columns
+            PRIMARY KEY  (bucket_key),$index
+            KEY retire_at (retire_at)
+        ) ENGINE=InnoDB $collation;";
+    }
+
+    /** Add only the new quota index/columns; never recreate missing v1 data. */
+    public static function upgradeLimits(): void
+    {
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        self::verify(self::limitsDefinition(false));
+        $definition = self::limitsDefinition();
+        dbDelta($definition);
+        self::install(false);
     }
 
     /** Inspect the actual columns/indexes; dbDelta's description is not proof. */

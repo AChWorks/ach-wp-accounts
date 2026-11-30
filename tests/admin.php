@@ -186,8 +186,29 @@ adminCheck(str_contains($receiptHtml,'does not confirm delivery') && str_contain
 $policy=Settings::read()['verification'];
 $policy=array_map('strval',$policy);
 $policy['cooldown']='۲۵';
-Admin::process('sms',postAdmin('verification',$policy));
+Admin::process('security',postAdmin('verification',$policy));
 adminCheck(Settings::policy()->cooldown===25,'Verification policy input not applied');
+$protection=[
+    'mode'=>'emergency','challengeProvider'=>'local','localWorkBits'=>'۱۲',
+    'localHumanCheck'=>'0','honeypot'=>'0','siteKey'=>'','trustedProxies'=>'',
+    'browserHourly'=>'7','browserRecentSeconds'=>'120','pressurePercent'=>'40',
+    'minSample'=>'15','minVerifiedPercent'=>'10',
+];
+Admin::process('security',postAdmin('security',$protection));
+$config=Settings::read()['security'];
+adminCheck($config['mode']==='emergency' && $config['challengeProvider']==='local' &&
+    $config['localWorkBits']===12 && !$config['localHumanCheck'] && !$config['honeypot'] &&
+    $config['browserHourly']===7 && $config['browserRecentSeconds']===120 &&
+    $config['pressurePercent']===40 && $config['minSample']===15 && $config['minVerifiedPercent']===10,
+    'Local protection settings did not persist');
+adminError(fn()=>Admin::process('security',postAdmin('security',array_replace($protection,['challengeProvider'=>'turnstile']))),'challenge_unconfigured');
+$securityView=renderAdmin('security');
+foreach(['challengeProvider','localWorkBits','localHumanCheck','honeypot','browserRecentSeconds','turnstile_secret'] as $field){
+    adminCheck(str_contains($securityView,'name="'.$field.'"'),'Missing protection field '.$field);
+}
+adminCheck(!str_contains($securityView,'fixture-admin-key'),'Security view exposed provider credentials');
+Admin::process('security',postAdmin('security',array_replace($protection,['mode'=>'adaptive','localHumanCheck'=>'1','honeypot'=>'1'])));
+echo "PASS: native security mode/method, local controls, Persian numeric settings, missing vendor key validation\n";
 adminError(fn()=>Admin::process('sms',$test),'settings_conflict');
 adminCheck($calls===2,'Stale test sent SMS');
 Admin::process('diagnostics',postAdmin('retention',['diagnostics_retention_hours'=>'۴۸']));

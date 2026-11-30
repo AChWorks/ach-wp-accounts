@@ -45,7 +45,8 @@ final class Admin
             'fields'=>__('Form fields','ach-wp-accounts'),
             'account'=>__('Account and checkout','ach-wp-accounts'),
             'appearance'=>__('Appearance','ach-wp-accounts'),
-            'sms'=>__('SMS & verification','ach-wp-accounts'),
+            'sms'=>__('SMS','ach-wp-accounts'),
+            'security'=>__('Security','ach-wp-accounts'),
             'diagnostics'=>__('Diagnostics','ach-wp-accounts'),
         ];
     }
@@ -170,7 +171,8 @@ final class Admin
             'account'=>['account'],
             'fields'=>['fields'],
             'appearance'=>['appearance'],
-            'sms'=>['selection','provider','remove','verification','connection','test_send'],
+            'sms'=>['selection','provider','remove','connection','test_send'],
+            'security'=>['verification','security','monitoring'],
             'diagnostics'=>['retention'],
         ];
         if (!in_array($action,$allowed[$tab] ?? [],true)) {
@@ -263,6 +265,25 @@ final class Admin
                     $patch['verification'][$key] = self::integer($post,$key);
                 }
                 break;
+            case 'security':
+                $patch['security']=['mode'=>self::str($post,'mode'),'challengeProvider'=>self::str($post,'challengeProvider'),
+                    'localHumanCheck'=>self::boolean($post,'localHumanCheck'),'honeypot'=>self::boolean($post,'honeypot'),'siteKey'=>trim(self::str($post,'siteKey')),
+                    'trustedProxies'=>array_values(array_filter(array_map('trim',preg_split('/\r\n|\r|\n/',self::str($post,'trustedProxies'))),static fn($v)=>$v!==''))];
+                foreach (['localWorkBits','browserHourly','browserRecentSeconds','pressurePercent','minSample','minVerifiedPercent'] as $key) {
+                    $patch['security'][$key]=self::integer($post,$key);
+                }
+                $secret=trim(self::str($post,'turnstile_secret'));
+                if ($secret!=='' || self::boolean($post,'clear_turnstile')) {
+                    if(!is_ssl()){throw new SettingsError('security.secret','https_required');}
+                    $patch['security']['secret']=self::boolean($post,'clear_turnstile')?'':$secret;
+                    $credentialWrite=true;
+                }
+                break;
+            case 'monitoring':
+                $patch['security']=['emailAlerts'=>self::boolean($post,'emailAlerts'),
+                    'monitorCredit'=>self::boolean($post,'monitorCredit'),
+                    'alertPercent'=>self::integer($post,'alertPercent'),'creditWarning'=>self::integer($post,'creditWarning')];
+                break;
             case 'retention':
                 $patch['diagnostics_retention_hours'] = self::integer($post,'diagnostics_retention_hours');
                 break;
@@ -339,7 +360,8 @@ final class Admin
     {
         $safe = [];
         foreach (['ach_action','revision','provider','selected_provider',...Settings::booleanKeys(),'first_name','last_name','logo_mode','logo_id','font_id','accent','background','radius','reset_appearance',
-            'codeLifetime','cooldown','mobileHourly','networkHourly','siteHourly','siteDaily','verifyHourly',
+            'codeLifetime','cooldown','mobileHourly','networkHourly','siteHourly','siteDaily','verifyHourly','siteThirtyDay',
+            'mode','challengeProvider','localWorkBits','localHumanCheck','honeypot','siteKey','browserHourly','browserRecentSeconds','pressurePercent','minSample','minVerifiedPercent','emailAlerts','alertPercent','creditWarning','monitorCredit','trustedProxies',
             'diagnostics_retention_hours','purpose','request_id'] as $key) {
             if (is_string($post[$key] ?? null)) {
                 $safe[$key] = $post[$key];

@@ -95,7 +95,16 @@ opsError(fn()=>Operations::connection(), 'forbidden');
 opsError(fn()=>Operations::testSend('09121111111','login',str_repeat('a',32),true), 'forbidden');
 $admin = get_user_by('login','fixture_admin');
 wp_set_current_user($admin->ID);
+// A v1 settings snapshot does not contain the new optional allowance.
+$oldSettings = Settings::defaults();
+unset($oldSettings['verification']['siteThirtyDay']);
+update_option(Settings::OPTION,$oldSettings,false);
 $default = Settings::read();
+opsCheck($default['verification']['siteThirtyDay']===0 && Settings::policy()->siteThirtyDay===0,'Missing new policy default on upgrade');
+if (function_exists('wp_get_ability')) {
+    $readOld = wp_get_ability('ach-wp-accounts/settings-read')->execute();
+    opsCheck(is_array($readOld) && $readOld['verification']['siteThirtyDay']===0,'Upgrade settings ability output schema invalid');
+}
 opsCheck($default['auth_enabled'] === false && $default['checkout_required'] === false && $default['checkout_reverify'] === false, 'Unsafe default');
 $autoload = $wpdb->get_var($wpdb->prepare("SELECT autoload FROM $wpdb->options WHERE option_name=%s", Settings::OPTION));
 opsCheck(in_array($autoload,['no','off','auto-off'],true), 'Credentials option autoloaded');
@@ -122,6 +131,7 @@ opsError(fn()=>saveSettings(['auth_enabled'=>true]),'provider_unconfigured');
 opsError(fn()=>saveSettings(['checkout_required'=>true]),'authentication_required');
 opsError(fn()=>saveSettings(['verification'=>['codeLifetime'=>601]]),'invalid_settings');
 opsError(fn()=>saveSettings(['verification'=>['mobileHourly'=>0]]),'invalid_settings');
+opsError(fn()=>saveSettings(['verification'=>['siteThirtyDay'=>-1]]),'invalid_settings');
 opsError(fn()=>saveSettings(['providers'=>['kavenegar'=>['credentials'=>['api_key'=>'fixture-secret']]]]),'credential_write_forbidden');
 opsError(fn()=>saveSettings(['providers'=>['kavenegar'=>['credentials'=>['api_key'=>'fixture-secret'],
     'default'=>['mode'=>'text','sender'=>'10001','message'=>'No placeholder']]]],true),'provider_invalid');
@@ -288,5 +298,21 @@ Operations::testSend('09121111113','login',bin2hex(random_bytes(16)),true);
 Operations::testSend('09121111114','login',bin2hex(random_bytes(16)),true);
 opsError(fn()=>Operations::testSend('09121111115','login',bin2hex(random_bytes(16)),true),'rate_limited');
 opsCheck($calls===5,'Site budget did not bound operator test sends');
+$usage=Abilities::status()['sms_usage'];
+opsCheck($usage['last_hour']===4 && $usage['last_24_hours']===4 && $usage['last_30_days']===4,'Operator usage projection lost or double-counted sends');
+$limited=Diagnostics::query(['category'=>'account','purpose'=>'test_send']);
+opsCheck(count($limited['items'])===1 && $limited['items'][0]['code']==='rate_limited:site_hour','Missing safe scoped budget diagnostic');
+if (function_exists('wp_get_ability')) {
+    $result=wp_get_ability('ach-wp-accounts/status')->execute();
+    opsCheck(is_array($result) && $result['sms_usage']['last_hour']===4,'Native usage projection schema failed');
+    $result=wp_get_ability('ach-wp-accounts/settings-update')->execute([
+        'revision'=>Settings::read()['revision'],'patch'=>['verification'=>['siteThirtyDay'=>4]],
+    ]);
+    opsCheck(is_array($result) && $result['verification']['siteThirtyDay']===4,'Native longer allowance setting failed');
+}
+Diagnostics::accountFailure('rate_limited','issue','network_hour');
+Diagnostics::accountFailure('rate_limited','issue','network_hour');
+$limited=Diagnostics::query(['category'=>'account','purpose'=>'issue']);
+opsCheck(count($limited['items'])===1 && $limited['items'][0]['code']==='rate_limited:network_hour','Rate-limit event was not safely deduplicated');
 remove_filter('pre_http_request',$mock,10);
 echo "PASS: atomic settings revisions, provider validation/secret preservation, native operator schemas/permissions, deliberate test send, safe receipts and diagnostic retention/pagination\n";

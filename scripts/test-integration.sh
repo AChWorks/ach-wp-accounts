@@ -152,6 +152,7 @@ if [[ -n "${OBJECT_CACHE_ARCHIVE:-}" ]]; then
     "$php_bin" -r 'require getenv("ACH_TEST_WP")."/wp-load.php"; if (!wp_using_ext_object_cache() || !$GLOBALS["wp_object_cache"]->redis_status() || wp_cache_get("probe", "ach-wpa-fixture") !== "persisted") exit(1); echo "PASS: Redis external object cache, cross-process persistence".PHP_EOL;'
 fi
 "$php_bin" "$repo/tests/integration.php"
+"$php_bin" "$repo/tests/security.php"
 
 "$php_bin" "$repo/tests/providers.php"
 "$php_bin" "$repo/tests/abilities.php"

@@ -4,6 +4,9 @@ msgstr "Project-Id-Version: ACh WP Accounts\nLanguage: fa_IR\nMIME-Version: 1.0\
 msgid "%s — Sign in"
 msgstr "%s — ورود"
 
+msgid "A browser above its hourly threshold is challenged if it also sent recently."
+msgstr "مرورگری که از آستانهٔ ساعتی گذشته باشد، در صورت ارسال اخیر نیز بررسی می‌شود."
+
 msgid "A confirmed email remains on the account when enrollment is disabled."
 msgstr "با غیرفعال شدن امکان افزودن ایمیل، ایمیل تأییدشده قبلی در حساب باقی می‌ماند."
 
@@ -12,6 +15,9 @@ msgstr "ACh WP Accounts"
 
 msgid "ACh WP Accounts could not initialize its database or scheduled cleanup. Check site health and database permissions."
 msgstr "افزونه نتوانست پایگاه داده یا پاک‌سازی زمان‌بندی‌شده را آماده کند. وضعیت سلامت سایت و دسترسی‌های پایگاه داده را بررسی کنید."
+
+msgid "ACh WP Accounts security warning"
+msgstr "هشدار امنیتی ACh WP Accounts"
 
 msgid "API key"
 msgstr "کلید API"
@@ -52,6 +58,9 @@ msgstr "فعال"
 msgid "Active SMS provider"
 msgstr "ارائه‌دهنده فعال پیامک"
 
+msgid "Adaptive protection"
+msgstr "حفاظت تطبیقی"
+
 msgid "Add mobile number"
 msgstr "افزودن شماره موبایل"
 
@@ -63,6 +72,9 @@ msgstr "متغیرهای اضافی الگو"
 
 msgid "Adjust these limits to the site traffic and provider capacity. Limits apply to test messages too."
 msgstr "این سقف‌ها را متناسب با ترافیک سایت و ظرفیت ارائه‌دهنده تنظیم کنید. محدودیت‌ها شامل پیامک‌های آزمایشی نیز می‌شوند."
+
+msgid "Advanced detection settings"
+msgstr "تنظیمات پیشرفته تشخیص"
 
 msgid "Advanced traffic and verification limits"
 msgstr "محدودیت‌های پیشرفته ارسال و تأیید"
@@ -103,8 +115,14 @@ msgstr "بازه مجاز: ۱ تا ۱۶۸ ساعت."
 msgid "An existing account uses this email address. Recover that account before creating another account."
 msgstr "حسابی با این ایمیل وجود دارد. برای جلوگیری از ساخت حساب تکراری، ابتدا حساب فعلی خود را بازیابی کنید."
 
+msgid "Answer the security question"
+msgstr "پاسخ سؤال امنیتی"
+
 msgid "Appearance"
 msgstr "ظاهر"
+
+msgid "Ask a simple question in local challenges"
+msgstr "پرسیدن سؤال ساده در بررسی امنیتی داخلی"
 
 msgid "Attempts exhausted"
 msgstr "سقف تلاش تکمیل شده"
@@ -120,6 +138,9 @@ msgstr "بازگشت"
 
 msgid "Back to site"
 msgstr "بازگشت به سایت"
+
+msgid "Browser SMS threshold per hour"
+msgstr "آستانه ارسال پیامک هر مرورگر در ساعت"
 
 msgid "Cancel"
 msgstr "انصراف"
@@ -142,6 +163,9 @@ msgstr "این تغییر فقط بر تاریخچه عیب‌یابی اثر د
 msgid "Check HTTPS origin, database schema and scheduled cleanup before enabling mobile sign-in."
 msgstr "پیش از فعال‌سازی ورود با موبایل، آدرس HTTPS، ساختار پایگاه داده و پاک‌سازی زمان‌بندی‌شده را بررسی کنید."
 
+msgid "Check active provider credit hourly without sending SMS"
+msgstr "بررسی ساعتی اعتبار ارائه‌دهنده فعال بدون ارسال پیامک"
+
 msgid "Check provider access without sending a message."
 msgstr "بررسی دسترسی به ارائه‌دهنده بدون ارسال پیامک."
 
@@ -159,6 +183,9 @@ msgstr "لینک تأیید را در ایمیل خود بررسی کنید. ا�
 
 msgid "Check your email to complete registration."
 msgstr "برای تکمیل ثبت‌نام ایمیل خود را بررسی کنید."
+
+msgid "Checking your browser…"
+msgstr "در حال بررسی مرورگر…"
 
 msgid "Checking…"
 msgstr "در حال بررسی…"
@@ -187,8 +214,14 @@ msgstr "فیلد ضروری را تکمیل کنید."
 msgid "Complete the required name fields."
 msgstr "فیلدهای الزامی نام را کامل کنید."
 
+msgid "Complete the security check before requesting a code."
+msgstr "پیش از دریافت کد، بررسی امنیتی را کامل کنید."
+
 msgid "Complete your account details"
 msgstr "تکمیل اطلاعات حساب"
+
+msgid "Configure Turnstile keys before selecting Turnstile protection."
+msgstr "قبل از انتخاب حفاظت Turnstile، کلیدهای آن را تنظیم کنید."
 
 msgid "Configure provider"
 msgstr "پیکربندی ارائه‌دهنده"
@@ -249,6 +282,9 @@ msgstr "این روش دسترسی به حساب بارگذاری نشد. دوب
 
 msgid "Could not reach the verification service. Please try again."
 msgstr "ارتباط با سرویس تأیید برقرار نشد. دوباره تلاش کنید."
+
+msgid "Credit data is stale or unavailable."
+msgstr "اطلاعات اعتبار به‌روز نیست یا در دسترس نیست."
 
 msgid "Current password"
 msgstr "رمز عبور فعلی"
@@ -334,6 +370,9 @@ msgstr "ایمیل، نام کاربری یا شماره موبایل"
 msgid "Embedded"
 msgstr "درون صفحه"
 
+msgid "Emergency: challenge all SMS requests"
+msgstr "اضطراری: بررسی امنیتی تمام درخواست‌های پیامک"
+
 msgid "Empty inherits the default; 0–64 pixels."
 msgstr "برای ارث‌بری خالی بگذارید؛ ۰ تا ۶۴ پیکسل."
 
@@ -357,6 +396,9 @@ msgstr "پیش از پرداخت شماره موبایل معتبری وارد �
 
 msgid "Enter one value per line in the provider template order. Include {code} where the verification code belongs."
 msgstr "هر مقدار را مطابق ترتیب الگوی ارائه‌دهنده در یک خط وارد کنید. در محل کد تأیید از {code} استفاده کنید."
+
+msgid "Enter the answer to the security question."
+msgstr "پاسخ سؤال امنیتی را وارد کنید."
 
 msgid "Enter the code sent to your mobile number."
 msgstr "کد ارسال‌شده به شماره موبایل خود را وارد کنید."
@@ -415,6 +457,9 @@ msgstr "دریافت کد تأیید"
 msgid "Hide password"
 msgstr "پنهان کردن رمز عبور"
 
+msgid "Higher values require more browser computation. Test on slower devices before increasing."
+msgstr "مقادیر بالاتر به پردازش بیشتری در مرورگر نیاز دارند. قبل از افزایش، روی دستگاه‌های کندتر آزمایش کنید."
+
 msgid "History unavailable"
 msgstr "تاریخچه در دسترس نیست"
 
@@ -451,11 +496,26 @@ msgstr "اطلاعات ورود صحیح نیست."
 msgid "Keep password sign-in available to ordinary customers. Administrators and other privileged accounts retain native access. Check access for customers without a mobile number before disabling."
 msgstr "ورود مشتریان عادی با رمز عبور را فعال نگه دارید. دسترسی بومی مدیران و حساب‌های دارای دسترسی ویژه حفظ می‌شود. پیش از غیرفعال‌سازی، دسترسی مشتریان بدون شماره موبایل را بررسی کنید."
 
+msgid "Last 24 hours"
+msgstr "۲۴ ساعت گذشته"
+
+msgid "Last 30 days"
+msgstr "۳۰ روز گذشته"
+
 msgid "Last connection test"
 msgstr "آخرین آزمایش اتصال"
 
+msgid "Last credit check: %s"
+msgstr "آخرین بررسی اعتبار: %s"
+
+msgid "Last hour"
+msgstr "یک ساعت گذشته"
+
 msgid "Last name"
 msgstr "نام خانوادگی"
+
+msgid "Leave empty when the web server already resolves the client IP. Only enter verified proxies that overwrite or append the forwarding chain."
+msgstr "اگر وب‌سرور IP واقعی کاربر را مشخص می‌کند، این بخش را خالی بگذارید. فقط پروکسی‌های تأییدشده‌ای را وارد کنید که زنجیره Forwarded را بازنویسی یا تکمیل می‌کنند."
 
 msgid "Link a mobile number to an existing account"
 msgstr "اتصال شماره موبایل به حساب موجود"
@@ -472,14 +532,26 @@ msgstr "اتصال یا تغییر شماره موبایل"
 msgid "Loading settings…"
 msgstr "در حال بارگذاری تنظیمات…"
 
+msgid "Local (no external service)"
+msgstr "داخلی (بدون سرویس خارجی)"
+
 msgid "Local font attachment ID"
 msgstr "شناسه رسانه فونت محلی"
+
+msgid "Local protection uses browser work and an optional simple question. It raises automation cost but cannot prove that a visitor is human."
+msgstr "حفاظت داخلی از پردازش مرورگر و یک سؤال سادهٔ اختیاری استفاده می‌کند. این روش هزینهٔ خودکارسازی را افزایش می‌دهد، اما انسان بودن کاربر را تضمین نمی‌کند."
+
+msgid "Local work difficulty (10–18)"
+msgstr "سختی پردازش داخلی (۱۰ تا ۱۸)"
 
 msgid "Logo"
 msgstr "لوگو"
 
 msgid "Logo media attachment ID"
 msgstr "شناسه رسانه لوگو"
+
+msgid "Low verification ratio (%)"
+msgstr "آستانه پایین نرخ تأیید (درصد)"
 
 msgid "Manage recovery options"
 msgstr "مدیریت گزینه‌های بازیابی"
@@ -498,6 +570,9 @@ msgstr "شناسه پیامک"
 
 msgid "Message text"
 msgstr "متن پیامک"
+
+msgid "Minimum mature verification sample"
+msgstr "حداقل تعداد درخواست‌های گذشته برای بررسی نرخ تأیید"
 
 msgid "Mobile"
 msgstr "موبایل"
@@ -571,6 +646,9 @@ msgstr "رمز عبور جدید"
 msgid "Newest events"
 msgstr "جدیدترین رویدادها"
 
+msgid "No confirmed credit reading. Run a provider connection test or enable periodic monitoring."
+msgstr "مقدار تأییدشده‌ای از اعتبار موجود نیست. اتصال ارائه‌دهنده را آزمایش کنید یا پایش دوره‌ای را فعال کنید."
+
 msgid "No diagnostic events have been recorded yet."
 msgstr "هنوز رویدادی برای عیب‌یابی ثبت نشده است."
 
@@ -604,6 +682,12 @@ msgstr "انتخاب نشده"
 msgid "Not sent"
 msgstr "ارسال نشده"
 
+msgid "Notifications"
+msgstr "اعلان‌ها"
+
+msgid "Off"
+msgstr "غیرفعال"
+
 msgid "Older events"
 msgstr "رویدادهای قدیمی‌تر"
 
@@ -636,6 +720,9 @@ msgstr "روش‌های اختیاری بازیابی حساب"
 
 msgid "Ordinary SMS"
 msgstr "پیامک عادی"
+
+msgid "Ordinary traffic needs no security challenge in adaptive mode. All modes retain the SMS limits above."
+msgstr "در حالت تطبیقی، درخواست‌های عادی به بررسی امنیتی نیاز ندارند. محدودیت‌های ارسال پیامک در همه حالت‌ها برقرار هستند."
 
 msgid "Password"
 msgstr "رمز عبور"
@@ -706,6 +793,9 @@ msgstr "اندازه پیش‌نمایش"
 msgid "Privacy policy"
 msgstr "حریم خصوصی"
 
+msgid "Protection mode"
+msgstr "حالت حفاظت"
+
 msgid "Provider"
 msgstr "ارائه‌دهنده"
 
@@ -718,11 +808,23 @@ msgstr "کد ارائه‌دهنده"
 msgid "Provider configuration"
 msgstr "پیکربندی ارائه‌دهنده"
 
+msgid "Provider credit"
+msgstr "اعتبار پنل پیامک"
+
+msgid "Provider credit is below the configured warning threshold."
+msgstr "اعتبار پنل پیامک به آستانه هشدار رسیده است."
+
+msgid "Provider credit warning (0 = off)"
+msgstr "آستانه هشدار اعتبار پنل (صفر = غیرفعال)"
+
 msgid "Provider tests"
 msgstr "آزمایش ارائه‌دهنده"
 
 msgid "Provider username"
 msgstr "نام کاربری ارائه‌دهنده"
+
+msgid "Provider-reported credit: %s (provider units)"
+msgstr "اعتبار گزارش‌شده توسط ارائه‌دهنده: %s (واحد پنل)"
 
 msgid "Query account diagnostics"
 msgstr "بررسی رویدادهای عیب‌یابی حساب‌ها"
@@ -738,6 +840,9 @@ msgstr "خواندن صفحه‌بندی‌شده رویدادهای پیامک�
 
 msgid "Read pending reservations and matching native account evidence. Does not retry account creation."
 msgstr "رزروهای در انتظار و شواهد حساب بومی منطبق را بخوانید. ایجاد حساب دوباره انجام نمی‌شود."
+
+msgid "Recent browser activity window (seconds)"
+msgstr "بازهٔ فعالیت اخیر مرورگر (ثانیه)"
 
 msgid "Recipient"
 msgstr "گیرنده"
@@ -775,6 +880,9 @@ msgstr "بارگذاری تنظیمات ذخیره‌شده"
 msgid "Remove configuration"
 msgstr "حذف پیکربندی"
 
+msgid "Remove saved Turnstile secret"
+msgstr "حذف کلید محرمانه ذخیره‌شده Turnstile"
+
 msgid "Remove saved provider configuration"
 msgstr "حذف پیکربندی ذخیره‌شده ارائه‌دهنده"
 
@@ -795,6 +903,9 @@ msgstr "الزامی"
 
 msgid "Resend interval (seconds)"
 msgstr "فاصله ارسال مجدد (ثانیه)"
+
+msgid "Reserved dispatch attempts, not confirmed delivery or monetary cost."
+msgstr "تعداد تلاش‌های رزروشده برای ارسال؛ نه تعداد پیامک تحویل‌شده یا هزینه مالی."
 
 msgid "Reset by email"
 msgstr "بازیابی با ایمیل"
@@ -829,6 +940,9 @@ msgstr "تلاش مجدد"
 msgid "Return to account details"
 msgstr "بازگشت به جزئیات حساب"
 
+msgid "Review SMS usage and provider credit in Diagnostics."
+msgstr "مصرف پیامک و اعتبار پنل را در بخش عیب‌یابی بررسی کنید."
+
 msgid "Review account status"
 msgstr "بررسی وضعیت حساب"
 
@@ -844,11 +958,26 @@ msgstr "سقف پیامک هر شماره در ساعت"
 msgid "SMS per network per hour"
 msgstr "سقف پیامک هر شبکه در ساعت"
 
+msgid "SMS per site per 24 hours"
+msgstr "پیامک کل سایت در ۲۴ ساعت"
+
+msgid "SMS per site per 30 days (0 = off)"
+msgstr "پیامک کل سایت در ۳۰ روز (صفر = غیرفعال)"
+
 msgid "SMS per site per day"
 msgstr "سقف پیامک سایت در روز"
 
 msgid "SMS per site per hour"
 msgstr "سقف پیامک سایت در ساعت"
+
+msgid "SMS usage"
+msgstr "مصرف پیامک"
+
+msgid "SMS usage has reached the configured warning threshold."
+msgstr "مصرف پیامک به آستانه هشدار رسیده است."
+
+msgid "SMS usage warning (%)"
+msgstr "آستانه هشدار مصرف پیامک (درصد)"
 
 msgid "Save a complete provider configuration before selecting or enabling it."
 msgstr "پیش از انتخاب یا فعال‌سازی، پیکربندی کامل ارائه‌دهنده را ذخیره کنید."
@@ -859,8 +988,14 @@ msgstr "ذخیره تغییرات"
 msgid "Save each changed form before leaving this tab."
 msgstr "پیش از خروج از این تب، تغییرات هر فرم را جداگانه ذخیره کنید."
 
+msgid "Save notification settings"
+msgstr "ذخیره تنظیمات اعلان‌ها"
+
 msgid "Save password"
 msgstr "ذخیره رمز عبور"
+
+msgid "Save protection settings"
+msgstr "ذخیره تنظیمات حفاظت"
 
 msgid "Save provider configuration"
 msgstr "ذخیره پیکربندی ارائه‌دهنده"
@@ -886,6 +1021,27 @@ msgstr "اطلاعات اتصال ذخیره‌شده نمایش داده نمی
 msgid "Saved — leave blank to keep"
 msgstr "ذخیره شده؛ برای حفظ مقدار خالی بگذارید"
 
+msgid "Secret key"
+msgstr "کلید محرمانه"
+
+msgid "Security"
+msgstr "امنیت"
+
+msgid "Security check complete. Request your code."
+msgstr "بررسی امنیتی انجام شد. کد تأیید را درخواست کنید."
+
+msgid "Security check expired. Please start again."
+msgstr "مهلت بررسی امنیتی به پایان رسید. دوباره شروع کنید."
+
+msgid "Security check failed. Please try again."
+msgstr "بررسی امنیتی ناموفق بود. دوباره تلاش کنید."
+
+msgid "Security check is temporarily unavailable. Try again or use another available sign-in method."
+msgstr "بررسی امنیتی موقتاً در دسترس نیست. دوباره تلاش کنید یا از روش ورود دیگری که در دسترس است استفاده کنید."
+
+msgid "Security check method"
+msgstr "روش بررسی امنیتی"
+
 msgid "Select an image from the Media Library by its attachment ID."
 msgstr "تصویر را با شناسه پیوست آن از کتابخانه رسانه انتخاب کنید."
 
@@ -900,6 +1056,9 @@ msgstr "ارسال لینک تأیید"
 
 msgid "Send password reset link"
 msgstr "ارسال پیوند تعیین رمز"
+
+msgid "Send security alerts to the site administrator email"
+msgstr "ارسال هشدارهای امنیتی به ایمیل مدیر سایت"
 
 msgid "Send test SMS"
 msgstr "ارسال پیامک آزمایشی"
@@ -958,11 +1117,17 @@ msgstr "ورود و ثبت‌نام"
 msgid "Sign-in successful."
 msgstr "ورود موفق بود."
 
+msgid "Site key"
+msgstr "کلید عمومی سایت"
+
 msgid "Site logo"
 msgstr "لوگوی سایت"
 
 msgid "Site name"
 msgstr "نام سایت"
+
+msgid "Site/network pressure (%)"
+msgstr "آستانه فشار مصرف سایت و شبکه (درصد)"
 
 msgid "Some account data could not be erased. Review and retry the privacy request."
 msgstr "بخشی از اطلاعات حساب قابل پاک‌سازی نبود. درخواست حریم خصوصی را بررسی و دوباره اجرا کنید."
@@ -972,6 +1137,9 @@ msgstr "صفحهٔ مستقل"
 
 msgid "Standalone background color"
 msgstr "رنگ پس‌زمینه صفحه مستقل"
+
+msgid "Standard limits only"
+msgstr "فقط محدودیت‌های استاندارد"
 
 msgid "Stay on this tab"
 msgstr "ماندن در این تب"
@@ -1006,6 +1174,9 @@ msgstr "آزمایش‌ها از تنظیمات ذخیره‌شده ارائه�
 msgid "The account operation could not be completed."
 msgstr "عملیات حساب کامل نشد."
 
+msgid "The answer is incorrect. Please try again."
+msgstr "پاسخ نادرست است. دوباره تلاش کنید."
+
 msgid "The checkout mobile number cannot be used or changed here. Update it using the checkout address controls or contact support before paying."
 msgstr "شماره موبایل سفارش در این بخش قابل استفاده یا ویرایش نیست. پیش از پرداخت، آن را از بخش اطلاعات آدرس اصلاح کنید یا با پشتیبانی تماس بگیرید."
 
@@ -1029,6 +1200,9 @@ msgstr "نتیجه اتصال در تاریخچه عیب‌یابی ثبت نش�
 
 msgid "The downloaded package failed its integrity check. No update was installed."
 msgstr "صحت فایل دانلودشده تأیید نشد. هیچ به‌روزرسانی نصب نشد."
+
+msgid "The external security widget loads only when required. If it is unavailable, required challenges cannot be bypassed."
+msgstr "ابزار بررسی امنیتی فقط هنگام نیاز بارگذاری می‌شود. در صورت اختلال، بررسی‌های الزامی قابل عبور نیستند."
 
 msgid "The message may have been sent. Enter the code if you receive it."
 msgstr "ممکن است پیامک ارسال شده باشد. اگر کد را دریافت کردید، آن را وارد کنید."
@@ -1132,6 +1306,12 @@ msgstr "برای تأیید این ایمیل برای حساب خود، در ح
 msgid "Too many requests. Please try again later."
 msgstr "تعداد درخواست‌ها بیش از حد مجاز است. بعداً دوباره تلاش کنید."
 
+msgid "Trusted proxies"
+msgstr "پروکسی‌های مورد اعتماد"
+
+msgid "Trusted proxy addresses or CIDRs (one per line)"
+msgstr "آدرس یا CIDR پروکسی‌های مورد اعتماد (هر مورد در یک خط)"
+
 msgid "Try again"
 msgstr "تلاش مجدد"
 
@@ -1147,6 +1327,12 @@ msgstr "به‌روزرسانی تنظیمات حساب‌ها"
 msgid "Update non-secret settings using the current settings revision. Credentials can only be entered through protected administration."
 msgstr "به‌روزرسانی تنظیمات غیرمحرمانه با نسخه فعلی تنظیمات. اطلاعات محرمانه فقط از بخش مدیریت محافظت‌شده وارد می‌شود."
 
+msgid "Updated: %s"
+msgstr "به‌روزرسانی: %s"
+
+msgid "Usage before the security upgrade is not included. Existing limits remain protected during the transition."
+msgstr "مصرف پیش از ارتقای امنیتی در این آمار نیست. محدودیت‌های قبلی در دوره انتقال همچنان اعمال می‌شوند."
+
 msgid "Use a separate message"
 msgstr "استفاده از پیام اختصاصی"
 
@@ -1155,6 +1341,9 @@ msgstr "استفاده از شماره حساب در سفارش"
 
 msgid "Use at least %d characters for the password."
 msgstr "رمز عبور باید حداقل %d نویسه داشته باشد."
+
+msgid "Use hidden form-field signal"
+msgstr "استفاده از نشانهٔ فیلد پنهان فرم"
 
 msgid "Use recovery options to add or change your account email."
 msgstr "برای افزودن یا تغییر ایمیل حساب از بخش بازیابی حساب استفاده کنید."
@@ -1170,6 +1359,9 @@ msgstr "استفاده از پیوند بومی تعیین رمز؛ مستقل �
 
 msgid "Use the optional recovery options to add or change your email."
 msgstr "برای افزودن یا تغییر ایمیل از روش‌های اختیاری بازیابی حساب استفاده کنید."
+
+msgid "Use the units reported by the provider account."
+msgstr "مقدار را بر اساس واحد اعلام‌شده توسط پنل پیامک تنظیم کنید."
 
 msgid "Use your current password to change the number"
 msgstr "تغییر شماره با رمز عبور فعلی"

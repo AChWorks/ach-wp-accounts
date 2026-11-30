@@ -28,6 +28,7 @@ switch($mode){
         $settings['verification']['codeLifetime']=15;
         $settings['verification']['mobileHourly']=30;
         $settings['verification']['networkHourly']=300;
+        $settings['security']['mode']='off'; // Independent UX flows deliberately reuse one browser.
         $settings['selected_provider']='kavenegar';
         update_option(Settings::OPTION,$settings,false);
         update_option('woocommerce_enable_myaccount_registration','yes');

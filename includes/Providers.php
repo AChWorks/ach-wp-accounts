@@ -89,6 +89,15 @@ abstract class HttpSmsSender implements MobileCodeDelivery
         return (is_int($value) || is_string($value)) && preg_match('/\A[1-9][0-9]{0,127}\z/D', (string) $value) ? (string) $value : '';
     }
 
+    /** Retain validated provider-native decimal credit, without inventing
+     * currency, SMS-segment conversion or delivery guarantees. */
+    protected function credit(mixed $value): ?string
+    {
+        if (!is_int($value) && !is_float($value) && !is_string($value)) { return null; }
+        $value=(string)$value;
+        return preg_match('/\A[0-9]+(?:\.[0-9]+)?\z/D',$value) && is_finite((float)$value) ? $value : null;
+    }
+
     abstract public function connection(): SendResult;
 
     final public function send(string $mobile, string $code, string $purpose): SendResult
@@ -216,8 +225,9 @@ final class KavenegarSender extends HttpSmsSender
                 return $response;
             }
             $data = $this->envelope($response);
-            return $data instanceof SendResult ? $data :
-                (isset($data['entries']['remaincredit']) && is_numeric($data['entries']['remaincredit']) ? new SendResult('accepted', 'connected') : new SendResult('uncertain', 'invalid_entries'));
+            if($data instanceof SendResult){return $data;}
+            $credit=$this->credit($data['entries']['remaincredit']??null);
+            return $credit!==null ? new SendResult('accepted','connected','',$credit) : new SendResult('uncertain','invalid_entries');
         } catch (\InvalidArgumentException $error) {
             return new SendResult('failed', 'invalid_configuration');
         }
@@ -298,11 +308,9 @@ final class MelipayamakSender extends HttpSmsSender
                 return $response;
             }
             [$http, $data] = $response;
-            $value = $data['Value'] ?? null;
-            $valid = (is_int($value) || is_float($value) || is_string($value)) &&
-                is_numeric($value) && is_finite((float) $value) && (float) $value >= 0;
-            if ($http === 200 && $this->status($data['RetStatus'] ?? null) === 1 && $valid) {
-                return new SendResult('accepted', 'connected');
+            $credit=$this->credit($data['Value']??null);
+            if ($http===200 && $this->status($data['RetStatus']??null)===1 && $credit!==null) {
+                return new SendResult('accepted','connected','',$credit);
             }
             return new SendResult('uncertain', 'credit_unavailable');
         } catch (\InvalidArgumentException $error) {
