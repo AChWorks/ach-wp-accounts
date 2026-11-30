@@ -6,7 +6,7 @@ metadata:
   description: Focused WordPress account, authentication and verified identity extension.
 spec:
   type: wordpress-plugin
-  lifecycle: planned
+  lifecycle: active
   system: ach-wp-accounts
   ownership: AChWorks
   documentation:

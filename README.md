@@ -1,23 +1,42 @@
 # ACh WP Accounts
 
-A focused WordPress account extension: unified passwordless mobile login and registration, verified account identities, WooCommerce integration, and extensible messaging providers.
+Mobile-first authentication and verified mobile identity for WordPress and WooCommerce. Uses native WordPress accounts, roles and sessions, and leaves WooCommerce in control of customers, carts, orders and payments.
 
-Use native WordPress users, roles, sessions and WooCommerce account/order ownership. The plugin supports SMS sign-in and registration with Kavenegar and Melipayamak, verified mobile identities, optional native recovery credentials, WooCommerce checkout verification, protected administration and diagnostics, and English/Persian localization.
+## Features
 
-Ordinary guest sign-in and signup, including account deep links, use a standalone minimal mobile-first page. The ordinary methods share a minimal shell while native password, email reset, privileged access and special account workflows retain their native authority. Plugin-owned account fields share accessible outlined floating labels, inherited appearance and RTL/LTR behavior; native host-owned checkout and profile controls retain their own styling. Shared actions and success states use consistent button and text-action roles; proof-bound mobile password reset and optional recovery password enrollment accept at least eight characters. Operators can independently control sign-in identifiers, signup, guest linking and recovery. Native password sign-in accepts username, permitted email, or the uniquely bound account mobile; mobile is an identifier, not proof of possession. Recovery opens directly in an enabled method, preferring mobile when available. A signed-in ordinary account without a mobile binding can attach its first number using OTP without repeating the native password; replacing an established number still requires fresh existing-account authority. Native registration eligibility follows the actual password contract of WordPress, My Account and checkout; generated passwords require permitted email setup and a subsequent sign-in path. Ordinary credential failures use a generic message while native security and policy errors remain actionable. Verified-mobile password reset is opt-in; optional native name fields are collected after proof for new accounts only. Settings include form fields, account/checkout, standalone/embedded appearance preview, SMS, Security and Diagnostics; existing settings are preserved on upgrade, and concurrent admin edits cannot silently advance stale drafts. The mandatory mobile checkout policy keeps native checkout visible and requests verification when payment is attempted if needed, reusing the native billing phone and showing compact inline code entry. Signed-in customers with a previously verified mobile do not receive another OTP by default; enable session re-verification when required. Existing order payments follow the same policy while retaining historical billing data; changed payment choices or opaque payment state after verification require deliberate payment reconfirmation, not an extra OTP. Native user and WooCommerce customer lists expose the stored mobile identity, verification status/date and mobile search without copying identity into user metadata.
+- Unified mobile OTP sign-in and signup, native password/email alternatives and account recovery.
+- Verified mobile linking and profile management; mobile identity and search in native user/customer lists.
+- Optional inline mobile verification at payment, including Classic Checkout, Checkout Blocks and order-pay.
+- Kavenegar and Melipayamak SMS, configurable spend protection, optional manual verification by a trusted administrator, and delivery diagnostics.
+- Responsive English/Persian (RTL) forms, inherited site appearance and optional local customization.
+- Site-local Digits migration, native WP-CLI commands and protected WordPress Abilities where supported.
 
-SMS protection uses durable rolling recipient, network and site allowances, with an optional 30-day site budget. The default adaptive mode uses local browser work and an optional simple question only for suspicious requests; Standard and Emergency modes and optional Cloudflare Turnstile are available in Security settings. Diagnostics distinguishes reserved dispatch attempts from provider credit; optional notifications warn about quota pressure or low credit. Local controls are not proof of humanity or a shared provider-account spending guarantee. Upgrading from schema 1 preserves the previous quota counters during the first 24 hours; complete pre-upgrade rolling history is unavailable. Optional administrator-attested manual verification supports undelivered OTPs without another SMS: enable it in Security and issue a replacement from the active Diagnostics request after independently confirming mobile control. See the development guide for permission and audit semantics.
+## Install and configure
 
-The plugin also supports reviewed Digits migration directly on the site through native Abilities (including Gateway/MCP) or WP-CLI. The existing native accounts and data remain authoritative. Provider delivery, target-specific integrations, exact site mapping, backup/recovery and customer-session cutover must be validated before enabling the affected live policies.
+Requires **WordPress 6.3+**, **PHP 8.1+**, HTTPS for the account flow and a supported single-site WordPress installation. WooCommerce is optional; its own requirements apply.
 
-- [Project specification and architecture](docs/PROJECT-SPEC.md) — canonical product intent, contracts, implementation boundaries and acceptance criteria.
-- [Development and verification](docs/DEVELOPMENT.md) — reproducible fixtures, implemented boundaries and provider contracts.
-- [GitHub Issues](https://github.com/AChWorks/ach-wp-accounts/issues) — implementation work and unresolved decisions.
+1. Download `ach-wp-accounts.zip` from the [latest stable release](https://github.com/AChWorks/ach-wp-accounts/releases/latest). Do not use the generated source archive.
+2. Install via **Plugins → Add New → Upload Plugin**, then activate.
+3. Open **ACh WP Accounts → SMS** and configure a provider. Set account policies and security, and validate actual delivery and native access before enabling customer authentication or checkout requirements.
+4. See the [operator guide](docs/OPERATIONS.md) for settings, troubleshooting, manual verification and safe rollout.
 
-## Migrating from Digits
+The active plugin supports native WordPress updates without a GitHub token. New installations leave mobile authentication, mobile signup, mandatory checkout verification and manual verification disabled until configured.
 
-Install the ZIP and leave mobile sign-in, signup and mandatory checkout verification disabled (the defaults) until configuration and migration are validated. Use the [site-local migration workflow](docs/DEVELOPMENT.md#direct-site-local-migration-recommended) via the native Abilities or WP-CLI. Preview first, confirm the exact mapping digest, apply and verify the results; existing WordPress user IDs, orders and roles are preserved. Imported phone mappings do not establish possession; fresh OTP is required. Imported accounts without an existing native email can add a confirmed recovery email and optional password after fresh mobile proof, without creating a new account. Retain Digits data until the separately approved cutover is verified.
+### Embed the account form
 
-## Distribution
+Use `[ach_wp_accounts]` for an inline form or `[ach_wp_accounts display="popup"]` for a sign-in popup. Registration and available methods follow the same site policies.
 
-Requires WordPress **6.3 or newer** and PHP **8.1 or newer**. WooCommerce is optional; its own compatibility requirements apply. Download `ach-wp-accounts.zip` from the [latest stable release](https://github.com/AChWorks/ach-wp-accounts/releases/latest) and install it using **Plugins → Add New → Upload Plugin**. The active plugin uses native WordPress update checks. Do not install GitHub's automatically generated source archives. No GitHub token is required. See [release preparation and verification](docs/DEVELOPMENT.md#release-packaging-and-native-updates).
+### Replacing Digits
+
+Keep mobile signup disabled until existing mappings are reconciled. Use the [reviewed migration and cutover procedure](docs/OPERATIONS.md#reviewed-digits-mapping-migration); import preserves existing accounts and does not establish possession of a phone number.
+
+## Documentation
+
+| Reference | Contents |
+| --- | --- |
+| [Operator guide](docs/OPERATIONS.md) | Configuration, security, diagnostics, migration, privacy and recovery |
+| [Project specification](docs/PROJECT-SPEC.md) | Product scope, architecture and approved behavior |
+| [Development and verification](docs/DEVELOPMENT.md) | Implementation contracts, tests, integrations and release preparation |
+| [Issues](https://github.com/AChWorks/ach-wp-accounts/issues) · [Releases](https://github.com/AChWorks/ach-wp-accounts/releases) | Work tracking, review/delivery evidence and version history |
+
+[License](LICENSE).
