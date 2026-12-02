@@ -28,6 +28,7 @@ Run as an ordinary development user. The runner creates a private WordPress tree
 | --- | --- |
 | `PHP_BIN`, `WP_VERSION`, `WC_VERSION` | Explicit runtime/version matrix; default WP/WC versions are pinned in the runner |
 | `WP_ARCHIVE`, `WC_ARCHIVE` | Reuse exact local archives; installed versions are checked |
+| `ACH_TEST_ARCHIVE_DIR` | Optional private download directory, shared by steps in one CI job; never reuse an installed database or site |
 | `ACH_TEST_CASES` | Space-separated case names (without `.php`); canonical order, deduplication and native fixture activation are automatic |
 | `WP_CLI_PHAR` | Reviewed local WP-CLI PHAR for actual native command tests |
 | `OBJECT_CACHE_ARCHIVE` | Optional reviewed Redis Object Cache ZIP for real persistence/eviction |
@@ -39,13 +40,16 @@ Run as an ordinary development user. The runner creates a private WordPress tree
 
 | Change | Automatic verification |
 | --- | --- |
-| README, Markdown documentation, discovery metadata, source-only PO catalog | No integration, lint, database or ZIP jobs; only lightweight scope selection for the protected check names |
-| Runtime CSS, JavaScript, images or compiled translations | Relevant syntax checks where applicable and exact staging ZIP, no unrelated PHP suites |
-| Individual PHP test or bounded runtime module | Its affected native cases on PHP 8.1 and 8.5; runtime changes also build the staging ZIP |
-| Version header only | Native updater/package regression rather than all authentication and checkout cases |
-| Bootstrap, shared security/storage/identity, fixture/CI infrastructure or unclassified paths | Complete native suite; compatibility checks on PHP 8.1 |
+| README, Markdown documentation, discovery metadata, source-only PO catalog | Lightweight scope selection only |
+| Proven comment or ordinary display-copy/translation change | Content comparison only; no functional tests, fixture setup or staging ZIP |
+| Runtime CSS, JS, images or other browser-facing changes | Relevant syntax checks, affected browser suites on current PHP and staging ZIP; native cases only when affected |
+| Individual PHP test or bounded runtime module | Relevant native cases on PHP 8.1 and 8.5; browser cases when affected; staging ZIP only for runtime/package changes |
+| Version header only | Native updater/package regression |
+| Bootstrap, shared security/storage/identity, fixture/CI infrastructure or unclassified paths | Conservative native regression and compatibility; affected browser suites |
 
-The protected check names remain unchanged. A failed or missing scope decision fails the required checks rather than skipping them. There is no repeated main-push run after a reviewed PR. Require evidence for the effective merge tree; refresh validation if the target changes materially. Manual `workflow_dispatch` runs the full suite. A documentation-only commit in a PR containing functional changes does not exempt those functional changes from verification.
+The scope decision uses native PHP tokens, Python AST, conservative JS/CSS comment recognition and parsed MO messages. Only known display arguments and unchanged translation placeholders qualify; ambiguous strings, markup, directives, file type changes and mixed functional edits retain the appropriate checks. Plain-copy skips are not a release artifact: build the exact reviewed source explicitly when needed.
+
+Required check names stay unchanged, and a failed or missing selector fails closed. No duplicate main-push run. The large direct-source scale test runs once on current PHP; ordinary migration behavior and compatibility remain checked on minimum PHP. Manual dispatch requests the full native suite; run browser or external qualification separately when needed. Use the effective merge-tree evidence, not just the last commit. A new documentation commit on a functional PR does not erase its earlier functional changes. The selector lists affected optional native CLI/Bridge/baseline qualification; these use explicit reviewed artifacts, not arbitrary live integrations.
 
 For focused local feedback:
 
@@ -53,7 +57,7 @@ For focused local feedback:
     ACH_TEST_CASES=providers scripts/test-integration.sh
     python3 tests/ci-plan.py
 
-The provider-only case does not download or activate WooCommerce. Targeted browser and external integration acceptance remain separate, using the relevant suites below when their behavior changes. Pure documentation changes never require those tests. Do not treat arbitrary changes to executable source as copy-only without evidence.
+The provider-only case does not download or activate WooCommerce. Use the targeted browser suites below for local feedback; CI runs affected suites without requiring unrelated native tests. External integration acceptance remains explicit. Pure documentation changes never require those fixtures.
 
 WordPress-only compatibility (bootstrap/shared changes or explicit full validation):
 
@@ -74,7 +78,7 @@ Install Caddy, OpenSSL, Node.js and full Playwright Chromium (not only headless 
 
     ACH_BROWSER_ONLY=1 scripts/test-integration.sh
 
-`ACH_BROWSER_SUITE`: `all` (default), `checkout`, `ux`, `fields`, `security`, `manual`. `NODE_BIN`, `NODE_PATH` and `PLAYWRIGHT_BROWSERS_PATH` select an installed runtime. Use `ACH_TEST_THEME` and `THEME_ARCHIVE` for a representative official theme such as Astra; supply matching official `WP_FA_ARCHIVE` for Persian RTL/digit tests. `ACH_UI_EVIDENCE_DIR` optionally retains synthetic screenshots.
+`ACH_BROWSER_SUITE`: `all` (default), or a space-separated selection of `checkout`, `directory`, `admin`, `ux`, `fields`, `security`, `manual`. The directory and admin cases seed their own inputs without replaying checkout. `NODE_BIN`, `NODE_PATH` and `PLAYWRIGHT_BROWSERS_PATH` select an installed runtime. Use `ACH_TEST_THEME` and `THEME_ARCHIVE` for a representative official theme such as Astra; supply matching official `WP_FA_ARCHIVE` for Persian RTL/digit tests. `ACH_UI_EVIDENCE_DIR` optionally retains synthetic screenshots.
 
 The runner creates a fresh loopback HTTPS site, native WP/WC, virtual product, native bank-transfer and synthetic payment gateway, intercepts fixture-only SMS/mail, and cleans resources. Tests cover real login/session and email confirmation, guest linking, checkout/express/order-pay, native saved instrument/consent reconciliation, error/uncertainty/retry, admin revision/credentials, appearance/focus, field states/autofill, local and synthetic external challenges, and native manual issuance/redemption in separate actor sessions. Preserve native credentials/password-manager semantics; other browser engines, real password managers, custom payment providers, target cache and real delivery need independent target qualification.
 
@@ -89,7 +93,7 @@ For release acceptance, select the actual previous published stable tag and its 
       ACH_BASELINE_MANIFEST=/private/ach-wp-accounts-release.json \
       scripts/test-integration.sh
 
-The fixture verifies baseline version, manifest digest/size and tagged runtime contents; it installs that published ZIP and upgrades through the native WordPress updater to the exact deterministic candidate ZIP. Fresh-process checks cover native user/password, order, identity, prior settings and new defaults, active lifecycle/schema/epoch, and an existing unconsumed OTP proof. This is a release/transition qualification, not routine CI. Record exact package digests, environment, commands and outcome in the owning PR/Issue; extend evidence for changed accounting or migration behavior as applicable. Never edit release runtime to make a fixture pass.
+The fixture verifies baseline version, manifest digest/size and tagged runtime contents using the baseline tag’s own release builder; it installs that published ZIP and upgrades through the native WordPress updater to the exact deterministic candidate ZIP. Fresh-process checks cover native user/password, order, identity, prior settings and new defaults, active lifecycle/schema/epoch, and an existing unconsumed OTP proof. This is a release/transition qualification, not routine CI. Record exact package digests, environment, commands and outcome in the owning PR/Issue; extend evidence for changed accounting or migration behavior as applicable. Never edit release runtime to make a fixture pass.
 
 ## Runtime boundaries
 
@@ -178,7 +182,7 @@ Native fixture loads Persian catalog; browser fixture validates locale, digits, 
 
 ## Release packaging and native updates
 
-For pre-release acceptance, use the exact PR CI staging ZIP (PHP 8.5 job uploads the raw file when runtime/package scope changes; verify workflow/tree and digest) or build:
+For pre-release acceptance, use the exact PR CI staging ZIP (PHP 8.5 job uploads the raw file for functional runtime/package changes; verify workflow/tree and digest) or build from the reviewed checkout:
 
     python3 scripts/build-release.py --candidate --output /private/staging-package
 

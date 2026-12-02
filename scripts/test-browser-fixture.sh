@@ -66,13 +66,14 @@ for i in $(seq 1 100); do
     sleep .1
 done
 curl -ksSf --max-time 5 "$ACH_BROWSER_URL/wp-login.php" >/dev/null
-# Focused reruns use the same real fixture; default acceptance runs all suites.
-case "${ACH_BROWSER_SUITE:-all}" in
-    all) "$node_bin" "$repo/tests/browser-checkout.cjs"; "$node_bin" "$repo/tests/browser-ux.cjs"; "$node_bin" "$repo/tests/browser-field-states.cjs"; "$node_bin" "$repo/tests/browser-security.cjs"; "$node_bin" "$repo/tests/browser-manual.cjs" ;;
-    checkout) "$node_bin" "$repo/tests/browser-checkout.cjs" ;;
-    ux) "$node_bin" "$repo/tests/browser-ux.cjs" ;;
-    fields) "$node_bin" "$repo/tests/browser-field-states.cjs" ;;
-    security) "$node_bin" "$repo/tests/browser-security.cjs" ;;
-    manual) "$node_bin" "$repo/tests/browser-manual.cjs" ;;
-    *) echo 'Invalid ACH_BROWSER_SUITE (all, checkout, ux, fields, security, manual)' >&2; exit 2 ;;
-esac
+# Targeted suites share the isolated native fixture. Validate the entire
+# requested inventory before execution; unknown names never silently pass.
+suites="$(python3 "$repo/scripts/ci-plan.py" --browser-schedule)"
+while IFS= read -r suite; do
+    echo "=== browser:$suite ==="
+    case "$suite" in
+        checkout|directory|admin|ux|security|manual) "$node_bin" "$repo/tests/browser-$suite.cjs" ;;
+        fields) "$node_bin" "$repo/tests/browser-field-states.cjs" ;;
+        *) echo "Unknown browser suite: $suite" >&2; exit 2 ;;
+    esac
+done <<< "$suites"

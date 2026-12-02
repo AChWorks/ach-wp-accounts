@@ -29,12 +29,36 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-if [[ -n "${WP_ARCHIVE:-}" ]]; then
-    cp -- "$WP_ARCHIVE" "$lab/wp.tar.gz"
-else
-    curl --fail --silent --show-error --location --max-time 120 "https://wordpress.org/wordpress-$wp_version.tar.gz" -o "$lab/wp.tar.gz"
-fi
-tar -xzf "$lab/wp.tar.gz" -C "$lab"
+# A job-local archive directory is optional. Cache immutable downloads,
+# never installed trees, database state, or secrets. Explicit archives
+# take precedence; extract them in place without redundant copies.
+fixture_archive() {
+    local supplied=$1 url=$2 fallback=$3 target temporary
+    if [[ -n "$supplied" ]]; then
+        printf '%s\n' "$supplied"
+        return
+    fi
+    target=$fallback
+    if [[ -n "${ACH_TEST_ARCHIVE_DIR:-}" ]]; then
+        mkdir -p "$ACH_TEST_ARCHIVE_DIR"
+        target="$ACH_TEST_ARCHIVE_DIR/$(printf '%s' "$url" | sha256sum | cut -d' ' -f1)-$(basename "$fallback")"
+        if [[ -s "$target" ]]; then
+            printf 'Reuse fixture archive %s\n' "$url" >&2
+            printf '%s\n' "$target"
+            return
+        fi
+    fi
+    temporary=$(mktemp "$target.XXXXXX")
+    if ! curl --fail --silent --show-error --location --max-time 120 "$url" -o "$temporary"; then
+        rm -f -- "$temporary"
+        return 1
+    fi
+    mv -f -- "$temporary" "$target"
+    printf '%s\n' "$target"
+}
+wp_archive=$(fixture_archive "${WP_ARCHIVE:-}" "https://wordpress.org/wordpress-$wp_version.tar.gz" "$lab/wp.tar.gz")
+tar -xzf "$wp_archive" -C "$lab"
+unset ACH_TEST_WC_VERSION
 need_wc=1
 schedule=
 if [[ "${COMPATIBILITY_ONLY:-0}" != 1 && "${ACH_BROWSER_ONLY:-0}" != 1 && "${ACH_BASELINE_UPGRADE:-0}" != 1 ]]; then
@@ -43,12 +67,8 @@ if [[ "${COMPATIBILITY_ONLY:-0}" != 1 && "${ACH_BROWSER_ONLY:-0}" != 1 && "${ACH
 fi
 if [[ "${COMPATIBILITY_ONLY:-0}" != 1 && "$need_wc" == 1 ]]; then
     wc_version="${WC_VERSION:-11.3.1}"
-    if [[ -n "${WC_ARCHIVE:-}" ]]; then
-        cp -- "$WC_ARCHIVE" "$lab/wc.zip"
-    else
-        curl --fail --silent --show-error --location --max-time 120 "https://downloads.wordpress.org/plugin/woocommerce.$wc_version.zip" -o "$lab/wc.zip"
-    fi
-    unzip -q "$lab/wc.zip" -d "$lab/wordpress/wp-content/plugins"
+    wc_archive=$(fixture_archive "${WC_ARCHIVE:-}" "https://downloads.wordpress.org/plugin/woocommerce.$wc_version.zip" "$lab/wc.zip")
+    unzip -q "$wc_archive" -d "$lab/wordpress/wp-content/plugins"
     export ACH_TEST_WC_VERSION="$wc_version"
 fi
 mkdir "$lab/db"
@@ -71,8 +91,8 @@ if [[ "${ACH_BASELINE_UPGRADE:-0}" == 1 ]]; then
     baseline="$(git -C "$repo" rev-parse "refs/tags/$ACH_BASELINE_TAG^{commit}")"
     export ACH_BASELINE_VERSION="${ACH_BASELINE_TAG#v}"
     mkdir "$lab/baseline-source"
-    git -C "$repo" archive "$baseline" ach-wp-accounts.php includes assets languages LICENSE | tar -xf - -C "$lab/baseline-source"
-    python3 "$repo/scripts/build-release.py" --source "$lab/baseline-source" --candidate --output "$lab/baseline-package"
+    git -C "$repo" archive "$baseline" ach-wp-accounts.php includes assets languages LICENSE scripts/build-release.py | tar -xf - -C "$lab/baseline-source"
+    python3 "$lab/baseline-source/scripts/build-release.py" --source "$lab/baseline-source" --output "$lab/baseline-package"
     # Verify the published archive and manifest against the tagged runtime
     # contents before extracting anything into the disposable fixture.
     python3 - "$ACH_BASELINE_ARCHIVE" "$ACH_BASELINE_MANIFEST" "$lab/baseline-package/ach-wp-accounts.zip" <<'PYBASE'
@@ -176,8 +196,8 @@ source, output = map(Path, sys.argv[1:])
 archive = output / "ach-wp-accounts.zip"
 manifest = json.loads((output / "ach-wp-accounts-release.json").read_text())
 expected = {"ach-wp-accounts/ach-wp-accounts.php", "ach-wp-accounts/LICENSE"}
-for folder, glob in (("includes", "*.php"), ("assets", "*.css"), ("assets", "*.js"), ("languages", "*.mo")):
-    expected.update("ach-wp-accounts/" + p.relative_to(source).as_posix() for p in (source / folder).glob(glob))
+for folder, suffixes in (("includes", {".php"}), ("assets", {".css", ".js", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".woff", ".woff2"}), ("languages", {".mo", ".json", ".php"})):
+    expected.update("ach-wp-accounts/" + p.relative_to(source).as_posix() for p in (source / folder).iterdir() if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in suffixes)
 with zipfile.ZipFile(archive) as z:
     assert set(z.namelist()) == expected, sorted(set(z.namelist()) ^ expected)
     assert z.testzip() is None
@@ -198,8 +218,8 @@ source, output = map(Path, sys.argv[1:])
 assert {p.name for p in output.iterdir()} == {"ach-wp-accounts.zip"}
 with zipfile.ZipFile(output / "ach-wp-accounts.zip") as z:
     expected = {"ach-wp-accounts/ach-wp-accounts.php", "ach-wp-accounts/LICENSE"}
-    for folder, glob in (("includes", "*.php"), ("assets", "*.css"), ("assets", "*.js"), ("languages", "*.mo")):
-        expected.update("ach-wp-accounts/" + p.relative_to(source).as_posix() for p in (source / folder).glob(glob))
+    for folder, suffixes in (("includes", {".php"}), ("assets", {".css", ".js", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".woff", ".woff2"}), ("languages", {".mo", ".json", ".php"})):
+        expected.update("ach-wp-accounts/" + p.relative_to(source).as_posix() for p in (source / folder).iterdir() if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in suffixes)
     assert set(z.namelist()) == expected
     assert z.testzip() is None
     assert all(z.read(n) == (source / n.removeprefix("ach-wp-accounts/")).read_bytes() for n in expected)

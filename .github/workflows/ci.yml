@@ -19,6 +19,8 @@ jobs:
       compat: ${{ steps.scope.outputs.compat }}
       full: ${{ steps.scope.outputs.full }}
       cases: ${{ steps.scope.outputs.cases }}
+      minimum_cases: ${{ steps.scope.outputs.minimum_cases }}
+      browser: ${{ steps.scope.outputs.browser }}
       package: ${{ steps.scope.outputs.package }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -40,13 +42,13 @@ jobs:
   minimum:
     name: WP/WC integration (PHP 8.1)
     needs: plan
-    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.plan == '' || needs.plan.outputs.php == 'true' || needs.plan.outputs.php_lint == 'true' || needs.plan.outputs.compat == 'true')
+    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.plan == '' || needs.plan.outputs.minimum_cases != '' || needs.plan.outputs.php_lint == 'true' || needs.plan.outputs.compat == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
       PHP_VERSION: '8.1'
       CI_PLAN: ${{ needs.plan.outputs.plan }}
-      ACH_TEST_CASES: ${{ needs.plan.outputs.cases }}
+      ACH_TEST_CASES: ${{ needs.plan.outputs.minimum_cases }}
     steps: &validation_steps
       - name: Require a successful scope decision
         if: needs.plan.result != 'success' || needs.plan.outputs.plan == ''
@@ -55,7 +57,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
-        if: needs.plan.outputs.php == 'true' || needs.plan.outputs.php_lint == 'true' || (env.PHP_VERSION == '8.1' && needs.plan.outputs.compat == 'true')
+        if: env.ACH_TEST_CASES != '' || needs.plan.outputs.php_lint == 'true' || (env.PHP_VERSION == '8.1' && needs.plan.outputs.compat == 'true') || (env.PHP_VERSION == '8.5' && needs.plan.outputs.browser != '')
         with:
           php-version: ${{ env.PHP_VERSION }}
           extensions: mysqli, mbstring, curl, xml, intl, zip
@@ -66,27 +68,46 @@ jobs:
       - name: Lint affected non-PHP sources
         if: env.PHP_VERSION == '8.5' && needs.plan.outputs.other_lint == 'true'
         run: python3 scripts/ci-plan.py --lint other
-      - name: Install fixture database tooling only when needed
-        if: needs.plan.outputs.php == 'true' || (env.PHP_VERSION == '8.1' && needs.plan.outputs.compat == 'true')
+      - name: Install required fixture tooling only
+        if: env.ACH_TEST_CASES != '' || (env.PHP_VERSION == '8.1' && needs.plan.outputs.compat == 'true') || (env.PHP_VERSION == '8.5' && needs.plan.outputs.browser != '')
+        env:
+          BROWSER_CASES: ${{ needs.plan.outputs.browser }}
         run: |
-          if ! command -v mariadbd >/dev/null || ! command -v mariadb-install-db >/dev/null || ! command -v mariadb >/dev/null; then
+          packages=()
+          if ! command -v mariadbd >/dev/null || ! command -v mariadb-install-db >/dev/null || ! command -v mariadb >/dev/null || ! command -v mariadb-admin >/dev/null; then
+            packages+=(mariadb-server-core mariadb-client)
+          fi
+          if ! command -v unzip >/dev/null; then packages+=(unzip); fi
+          if [[ "$PHP_VERSION" == 8.5 && -n "$BROWSER_CASES" ]] && ! command -v caddy >/dev/null; then
+            packages+=(caddy)
+          fi
+          if (( ${#packages[@]} )); then
             sudo apt-get update
-            sudo apt-get install --no-install-recommends -y mariadb-server mariadb-client unzip
+            sudo apt-get install --no-install-recommends -y "${packages[@]}"
           fi
       - name: Run affected isolated WordPress/WooCommerce cases
-        if: needs.plan.outputs.php == 'true' && (needs.plan.outputs.full == 'true' || needs.plan.outputs.cases != '')
+        if: env.ACH_TEST_CASES != ''
         env:
-          FULL: ${{ needs.plan.outputs.full }}
-        run: |
-          if [[ "$FULL" == true ]]; then
-            unset ACH_TEST_CASES
-          fi
-          scripts/test-integration.sh
+          ACH_TEST_ARCHIVE_DIR: ${{ runner.temp }}/ach-fixture-archives
+        run: scripts/test-integration.sh
       - name: Verify native minimum and unsupported older core
         if: env.PHP_VERSION == '8.1' && needs.plan.outputs.compat == 'true'
         run: |
           COMPATIBILITY_ONLY=1 WP_VERSION=6.3 scripts/test-integration.sh
           COMPATIBILITY_ONLY=1 WP_VERSION=6.2.2 scripts/test-integration.sh
+      - name: Install browser fixture tooling
+        if: env.PHP_VERSION == '8.5' && needs.plan.outputs.browser != ''
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ach-browser" --no-save --no-audit --no-fund --ignore-scripts playwright@1.65.2
+          "$RUNNER_TEMP/ach-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Run affected native browser suites
+        if: env.PHP_VERSION == '8.5' && needs.plan.outputs.browser != ''
+        env:
+          NODE_PATH: ${{ runner.temp }}/ach-browser/node_modules
+          ACH_BROWSER_SUITE: ${{ needs.plan.outputs.browser }}
+          ACH_BROWSER_ONLY: '1'
+          ACH_TEST_ARCHIVE_DIR: ${{ runner.temp }}/ach-fixture-archives
+        run: scripts/test-integration.sh
       - name: Prepare exact staging package
         if: env.PHP_VERSION == '8.5' && needs.plan.outputs.package == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         run: |
@@ -104,9 +125,9 @@ jobs:
   current:
     name: WP/WC integration (PHP 8.5)
     needs: plan
-    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.plan == '' || needs.plan.outputs.php == 'true' || needs.plan.outputs.php_lint == 'true' || needs.plan.outputs.other_lint == 'true' || needs.plan.outputs.package == 'true')
+    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.plan == '' || needs.plan.outputs.php == 'true' || needs.plan.outputs.php_lint == 'true' || needs.plan.outputs.other_lint == 'true' || needs.plan.outputs.package == 'true' || needs.plan.outputs.browser != '')
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 30
     env:
       PHP_VERSION: '8.5'
       CI_PLAN: ${{ needs.plan.outputs.plan }}
