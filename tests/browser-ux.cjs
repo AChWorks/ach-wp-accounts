@@ -243,7 +243,7 @@ async function changeWithPassword(root) {
     await q(root,'password').waitFor({state:'visible'});
 }
 (async()=>{
-    const browser=await chromium.launch({headless:true});
+    const browser=await chromium.launch({headless:true,channel:process.env.ACH_BROWSER_CHANNEL||undefined});
     try {
         await probe(browser,'cancel profile change restores verified identity and focus',async page=>{
             const root=await profile(page);
@@ -626,20 +626,38 @@ async function changeWithPassword(root) {
                 await page.goto(fixture.profile);
                 return page.locator('[data-surface=profile]');
             }
-            async function completeCode(root,number){
+            async function completeCode(root,number,stage){
+                // Observe the real issue result, not only the visibility of
+                // the next field. Keep diagnostic output free of OTP/tickets.
+                const [response]=await Promise.all([
+                    page.waitForResponse(response=>{
+                        const request=response.request();
+                        const params=new URLSearchParams(request.postData()||'');
+                        return request.method()==='POST' && params.get('action')==='ach_wp_accounts' &&
+                            params.get('operation')==='issue';
+                    }),
+                    q(root,'submit').click(),
+                ]).catch(error=>{throw new Error(stage+': issue response missing: '+error.message);});
+                const issued=await response.json();
+                assert.equal(issued.success,true,stage+': issue HTTP '+response.status()+' '+(issued.success?'':issued.data?.code||'unknown'));
+                assert.equal(issued.data.state,'accepted',stage+': synthetic SMS not accepted');
+                assert.ok(Number.isInteger(issued.data.retry_after)&&issued.data.retry_after>=0,stage+': invalid cooldown response');
+                // This is the existing server-provided resend deadline,
+                // shared by all purposes for the same normalized mobile.
+                const readyAt=Date.now()+issued.data.retry_after*1000;
                 await q(root,'code').waitFor();
                 const record=JSON.parse(fs.readFileSync(path.join(dir,'browser-otp.json'),'utf8'));
-                assert.ok([number,'+98'+number.slice(1)].includes(record.mobile),'Wrong synthetic mobile proof destination');
+                assert.ok([number,'+98'+number.slice(1)].includes(record.mobile),stage+': wrong synthetic mobile proof destination');
                 await q(root,'code').fill(record.code);
                 await q(root,'submit').click();
+                return readyAt;
             }
             let root=await openProfile();
             await q(root,'verify-profile').click();
             assert.equal(await q(root,'password').isVisible(),false);
             await q(root,'mobile').fill(phone(11));
             await screenshot(page,'profile-first-bind');
-            await q(root,'submit').click();
-            await completeCode(root,phone(11));
+            const readyAt=await completeCode(root,phone(11),'first binding');
             await q(root,'success').waitFor();
             assert.equal(await q(root,'success-title').innerText(),'Mobile number verified.');
             await screenshot(page,'profile-first-bind-success');
@@ -648,14 +666,16 @@ async function changeWithPassword(root) {
             await q(root,'change').click();
             assert.equal(await q(root,'mobile').isVisible(),false,'Replacement should first verify the existing number');
             assert.equal(await q(root,'password').isVisible(),false,'Default replacement should use existing mobile proof');
-            await q(root,'submit').click();
-            await completeCode(root,phone(11));
+            // Native logout/login can finish before the first SMS cooldown.
+            // Wait only for the remaining real deadline; never retry a
+            // rejected issue or weaken the verification policy.
+            await page.waitForFunction(at=>Date.now()>=at,readyAt);
+            await completeCode(root,phone(11),'existing identity proof');
             await q(root,'mobile').waitFor({state:'visible'});
             assert.equal(await q(root,'password').isVisible(),false);
             await q(root,'mobile').fill(phone(13));
             await screenshot(page,'profile-replacement-after-proof');
-            await q(root,'submit').click();
-            await completeCode(root,phone(13));
+            await completeCode(root,phone(13),'replacement identity');
             await q(root,'success').waitFor();
             assert.ok(await q(root,'success-profile').evaluate(e=>e.classList.contains('ach-accounts-secondary')));
             await q(root,'success-profile').click();
