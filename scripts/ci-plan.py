@@ -26,35 +26,45 @@ WP_ONLY = set(CASES[:CASES.index("woocommerce")])
 # Functional browser work has a separate, targeted acceptance scope; it
 # must not be confused with a native PHP unit/integration suite.
 BROWSER = ("checkout", "directory", "admin", "ux", "fields", "security", "manual")
+ADMIN_BROWSER = "admin ux fields manual"
+CHECKOUT_BROWSER = "checkout security"
+ACCOUNT_BROWSER = "checkout admin ux fields security manual"
 ASSET_BROWSER = {
     "accounts.js": "checkout ux fields security manual",
     "accounts.css": "checkout admin ux fields security manual",
     "checkout-block.js": "checkout",
-    "admin.js": "admin fields manual",
-    "admin.css": "admin fields manual",
+    "admin.js": ADMIN_BROWSER,
+    "admin.css": ADMIN_BROWSER,
     "customer-directory.js": "directory",
 }
+# Explicitly bounded browser adapters and machine-only operations.
+# Shared services and unknown runtime modules fall back to all browser
+# suites: Settings/verification/diagnostics also feed native authentication,
+# admin projections and fixture setup through indirect consumers.
 BROWSER_MODULES = {
     "CustomerDirectory": "directory",
-    "Admin": "admin manual",
-    "AdminView": "admin fields manual",
-    "Appearance": "admin ux fields",
-    "AuthPage": "checkout ux fields",
-    "CheckoutUi": "checkout",
-    "CheckoutGate": "checkout",
-    "Frontend": "checkout ux fields security manual",
-    "FormField": "checkout admin ux fields security manual",
-    "BrowserApi": "checkout ux security manual",
-    "AccountFlow": "checkout ux security manual",
-    "Accounts": "checkout ux",
-    "Capabilities": "checkout ux",
-    "NativeAccess": "checkout ux",
-    "Recovery": "checkout ux",
-    "SessionProof": "checkout ux manual",
-    "Security": "security manual",
-    "Verification": "security manual",
-    "Identity": "checkout ux directory manual",
-    "Settings": "checkout admin ux fields security manual",
+    "Admin": ADMIN_BROWSER,
+    "AdminView": ADMIN_BROWSER,
+    "Appearance": ACCOUNT_BROWSER,
+    "AuthPage": ACCOUNT_BROWSER,
+    "CheckoutUi": CHECKOUT_BROWSER,
+    "CheckoutGate": CHECKOUT_BROWSER,
+    "Frontend": ACCOUNT_BROWSER,
+    "FormField": ACCOUNT_BROWSER,
+    "BrowserApi": ACCOUNT_BROWSER,
+    "Abilities": ADMIN_BROWSER,
+    "Operations": ADMIN_BROWSER,
+    "CLI": "",
+    "DigitsSource": "",
+    "Migration": "",
+    "RegistrationRecovery": "",
+    "Updater": "",
+}
+# Changes to the selection/execution contract must exercise its hosted
+# native, browser and staging-package branches, not merely unit tests.
+CI_CONTRACT = {
+    ".github/workflows/ci.yml", "scripts/ci-plan.py",
+    "scripts/ci-php-scope.php",
 }
 BROWSER_HELPERS = {
     "browser-checkout.cjs": "checkout",
@@ -123,7 +133,10 @@ def plan(paths, *, manual=False, metadata_only=(), copy_only=(), removed=()):
             lint.add(path)
         if len(p.parts)==2 and p.parts[0] in {"includes","assets","languages"} and suffix!=".po":
             package=True
-        if path == "LICENSE":
+        if path in CI_CONTRACT or p.parts[:2] == (".github", "workflows"):
+            full = compat = package = True
+            browser.update(BROWSER)
+        elif path == "LICENSE":
             package = True
         elif path == "ach-wp-accounts.php":
             if path in metadata_only:
@@ -134,7 +147,7 @@ def plan(paths, *, manual=False, metadata_only=(), copy_only=(), removed=()):
                 browser.update(BROWSER)
         elif len(p.parts) == 2 and p.parts[0] == "includes" and suffix == ".php":
             package = True
-            browser.update(BROWSER_MODULES.get(p.stem,"").split())
+            browser.update(BROWSER_MODULES.get(p.stem," ".join(BROWSER)).split())
             if p.stem in {"CLI","Migration","DigitsSource","Privacy","Abilities","Settings","Lifecycle"}:
                 optional.add("wp-cli")
             if p.stem in {"Abilities","Migration","DigitsSource","Operations","Settings","Diagnostics","RegistrationRecovery"}:
@@ -143,8 +156,6 @@ def plan(paths, *, manual=False, metadata_only=(), copy_only=(), removed=()):
                 selected.update(MODULES[p.stem].split())
             else:
                 full = compat = True
-                if p.stem not in BROWSER_MODULES:
-                    browser.update(BROWSER)
         elif len(p.parts) == 2 and p.parts[0] == "assets" and suffix in {".css", ".js", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".woff", ".woff2"}:
             package = True
             browser.update(ASSET_BROWSER.get(p.name," ".join(BROWSER)).split())
@@ -154,7 +165,8 @@ def plan(paths, *, manual=False, metadata_only=(), copy_only=(), removed=()):
             package = True
             # Invalid/unclassifiable compiled catalog changes need native
             # translation/rendering checks; proven copy-only changes skip.
-            selected.update(["frontend","admin"])
+            selected.update(["frontend","admin","directory"])
+            browser.update(BROWSER)
         elif len(p.parts) == 2 and p.parts[0] == "tests":
             if p.suffix == ".php" and p.stem in CASES:
                 if path not in removed:
@@ -264,20 +276,37 @@ def format_contract(value):
 def acceptance_sources(root):
     tests = root / "tests"
     if not tests.is_dir():
-        return ""
-    return "\n".join(path.read_text(encoding="utf-8") for path in tests.iterdir()
-                     if path.is_file() and path.suffix in {".php", ".js", ".cjs"})
+        return "", "", ""
+    source = "\n".join(path.read_text(encoding="utf-8") for path in tests.iterdir()
+                       if path.is_file() and path.suffix in {".php", ".js", ".cjs"})
+    # Text comparisons include partial matches and literal regex branches.
+    # Inspect their actual text, not arbitrary identifiers/fixture keys.
+    comparisons = "\n".join(line.casefold() for line in source.splitlines()
+                             if re.search(r"includes\(|str_contains\(|getByText\(|getByRole\(|innerText\(|textContent|assert\.match\(|\.test\(", line))
+    return source, source.casefold(), comparisons
 
 
 def asserted_copy(value):
-    # Explicit wording assertions are affected by a label edit. Ignore
-    # incidental substrings in identifiers; match quoted test literals.
     if not value:
         return False
-    source = acceptance_sources(Path.cwd())
+    source, folded_source, comparisons = acceptance_sources(Path.cwd())
     variants = (value, json.dumps(value, ensure_ascii=True)[1:-1])
-    return any(quote + text + quote in source
-               for text in variants for quote in ("'", '"', chr(96)))
+    # Exact literal dependencies; fragments embedded in markup are also
+    # covered by the conservative checks below.
+    if any(q + v + q in source for v in variants for q in ("'", '"', chr(96))):
+        return True
+    words = re.findall(r"[^\W_]+", value.casefold())
+    # Conservative literal fragments in existing text comparisons, not a
+    # general-purpose parser or interpreter of test expressions.
+    for a,b in zip(words, words[1:]):
+        if re.search(r"(?<!\w)" + re.escape(a) + r"[ \t]+" + re.escape(b) + r"(?!\w)", folded_source):
+            return True
+    for word in words:
+        if any(q + word + q in comparisons for q in ("'", '"', chr(96))):
+            return True
+        if re.search(r"(?:/|\|)" + re.escape(word) + r"(?:/|\|)", comparisons):
+            return True
+    return False
 
 
 def plain_catalog_change(old,new):
@@ -304,7 +333,12 @@ def plain_catalog_change(old,new):
                 return False
         elif not all(v == contracts[0] for v in contracts[1:]):
             return False
-        if any(asserted_copy(v) for v in (a, b) if v is not None):
+        elif bool(re.search(r"[\u0600-\u06ff]", a)) != bool(re.search(r"[\u0600-\u06ff]", b)):
+            # Existing Persian browser assertions require Arabic-script
+            # text. Losing or changing this script-presence contract is
+            # not an ordinary copy edit.
+            return False
+        if any(asserted_copy(v) for v in (key, a, b) if v is not None):
             return False
     return True
 
@@ -450,9 +484,11 @@ def main():
     paths, metadata, copy, removed = ([], set(), set(), set()) if args.manual else effective_paths()
     # Check the selection contract only when its inputs/fixture inventory
     # change, or when a developer explicitly requests complete validation.
-    if args.manual or any(p not in copy and (p.startswith("tests/") or p in {
-        "scripts/ci-plan.py", "scripts/ci-php-scope.php", "scripts/test-integration.sh", "scripts/test-browser-fixture.sh", ".github/workflows/ci.yml"
-    }) for p in paths):
+    if args.manual or any(
+        p not in copy and (p.startswith(("tests/", ".github/workflows/"))
+                           or p in CI_CONTRACT | {"scripts/test-integration.sh", "scripts/test-browser-fixture.sh"})
+        for p in paths
+    ):
         subprocess.run([sys.executable, "tests/ci-plan.py"], check=True)
     selection = plan(paths, manual=args.manual, metadata_only=metadata, copy_only=copy, removed=removed)
     print("Copy-only paths: " + json.dumps(sorted(copy)))
