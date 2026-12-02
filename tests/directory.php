@@ -83,3 +83,5 @@ directoryCheck(CustomerDirectory::columns(['username'=>'Username'])===['username
 $r=reportDirectory('09125556661');
 directoryCheck($r->get_status()!==200,'Unauthorized Woo directory access');
 echo "PASS: authoritative WP/Woo directory projection, Iranian search, Persian/Arabic digits, native searches, filtering/count/pagination, cache freshness and permissions\n";
+
+// Temporary CI scope verification; not for integration.
