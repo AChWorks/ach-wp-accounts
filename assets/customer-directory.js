@@ -1,3 +1,4 @@
+// Scope verification only.
 /* Extend the native Woo report table, not its rendered DOM or pagination. */
 (() => {
     'use strict';

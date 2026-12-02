@@ -323,7 +323,7 @@ final class AdminView
         if (!$s['allow_password_login']) {
             self::notice(__('Existing accounts without a mobile number may lose access. Review recovery before disabling sign-in methods.','ach-wp-accounts'));
         }
-        self::endForm(__('Save changes','ach-wp-accounts'));
+        self::endForm(__('Save settings','ach-wp-accounts'));
         echo '</section><section class="ach-admin-panel">';
         self::title(__('Native site registration','ach-wp-accounts'));
         self::paragraph(__('The selected account methods also respect native WordPress and WooCommerce registration settings.','ach-wp-accounts'));

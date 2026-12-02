@@ -1,4 +1,5 @@
 <?php
+// Scope verification only.
 namespace ACh\WPAccounts;
 
 defined('ABSPATH') || exit;
