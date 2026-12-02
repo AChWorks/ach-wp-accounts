@@ -94,16 +94,19 @@ try {
     $old=scopeTokens($input['before']);
     $new=scopeTokens($input['after']);
     $same=count($old)===count($new);
+    $labels=[];
     if ($same) {
         foreach ($old as $i=>$token) {
             if ($token===$new[$i]) continue;
             if (!scopeDisplay($old,$i,$input['path']) || !scopeDisplay($new,$i,$input['path'])) {
                 $same=false;break;
             }
+            $labels[]=substr($token[1],1,-1);
+            $labels[]=substr($new[$i][1],1,-1);
         }
     }
-    echo $same?'copy':'functional';
+    echo json_encode(['copy'=>$same,'labels'=>$labels],JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
     // A parser mismatch must never turn a functional change into a skip.
-    echo 'functional';
+    echo '{"copy":false,"labels":[]}';
 }

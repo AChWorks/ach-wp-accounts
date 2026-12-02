@@ -24,8 +24,8 @@ async function waitVerified(mobile){
 (async()=>{
     command('manual-fixture','setup');
     command('english');
-    const browser=await chromium.launch({headless:true});
-    const adminBrowser=await chromium.launch({headless:true});
+    const browser=await chromium.launch({headless:true,channel:process.env.ACH_BROWSER_CHANNEL||undefined});
+    const adminBrowser=await chromium.launch({headless:true,channel:process.env.ACH_BROWSER_CHANNEL||undefined});
     try{
         const adminContext=await adminBrowser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:900}});
         let admin=await adminContext.newPage();

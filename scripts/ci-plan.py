@@ -3,6 +3,7 @@
 import argparse
 import ast
 import gettext
+from functools import lru_cache
 import io
 import json
 import os
@@ -249,7 +250,34 @@ def catalog(data):
 
 
 def format_contract(value):
-    return re.findall(r"%(?:\d+\$)?[-+0 '#]*\d*(?:\.\d+)?[bcdeEfFgGhHosuxX%]|\{[^{}]*\}", value)
+    pattern = r"%(?:\d+\$)?[-+0 '#]*\d*(?:\.\d+)?[bcdeEfFgGhHosuxX%]|\{[^{}]*\}"
+    fields = re.findall(pattern, value)
+    # An unrecognized directive must never disappear from the comparison.
+    # Bare percent labels also take the conservative path, not sprintf's
+    # runtime error path. Nested or incomplete brace fields are ambiguous.
+    if any(c in re.sub(pattern, "", value) for c in "%{}"):
+        return None
+    return fields
+
+
+@lru_cache(maxsize=None)
+def acceptance_sources(root):
+    tests = root / "tests"
+    if not tests.is_dir():
+        return ""
+    return "\n".join(path.read_text(encoding="utf-8") for path in tests.iterdir()
+                     if path.is_file() and path.suffix in {".php", ".js", ".cjs"})
+
+
+def asserted_copy(value):
+    # Explicit wording assertions are affected by a label edit. Ignore
+    # incidental substrings in identifiers; match quoted test literals.
+    if not value:
+        return False
+    source = acceptance_sources(Path.cwd())
+    variants = (value, json.dumps(value, ensure_ascii=True)[1:-1])
+    return any(quote + text + quote in source
+               for text in variants for quote in ("'", '"', chr(96)))
 
 
 def plain_catalog_change(old,new):
@@ -268,10 +296,15 @@ def plain_catalog_change(old,new):
         a,b=before.get(key),after.get(key)
         if any(not isinstance(v,str) or not v or any(c in v for c in "<>") for v in (a,b) if v is not None):
             return False
+        contracts = [format_contract(v) for v in (key, a, b) if v is not None]
+        if any(v is None for v in contracts):
+            return False
         if a is None or b is None:
-            if format_contract(key) or format_contract(a or b):
+            if any(contracts):
                 return False
-        elif format_contract(a)!=format_contract(b) or format_contract(key)!=format_contract(b):
+        elif not all(v == contracts[0] for v in contracts[1:]):
+            return False
+        if any(asserted_copy(v) for v in (a, b) if v is not None):
             return False
     return True
 
@@ -311,8 +344,9 @@ def copy_change(path,old,new):
         try:
             payload=json.dumps({"path":path,"before":old.decode(),"after":new.decode()})
             result=subprocess.run([php,str(Path(__file__).with_name("ci-php-scope.php"))],input=payload,text=True,capture_output=True,check=True)
-            return result.stdout=="copy"
-        except (UnicodeError,subprocess.CalledProcessError):
+            decision = json.loads(result.stdout)
+            return decision["copy"] and not any(asserted_copy(v) for v in decision["labels"])
+        except (UnicodeError,ValueError,KeyError,subprocess.CalledProcessError):
             return False
     if suffix in {".js",".cjs",".css"}:
         a,b=line_comments(old,css=suffix==".css"),line_comments(new,css=suffix==".css")

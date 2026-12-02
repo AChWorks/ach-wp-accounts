@@ -47,7 +47,7 @@ Run as an ordinary development user. The runner creates a private WordPress tree
 | Version header only | Native updater/package regression |
 | Bootstrap, shared security/storage/identity, fixture/CI infrastructure or unclassified paths | Conservative native regression and compatibility; affected browser suites |
 
-The scope decision uses native PHP tokens, Python AST, conservative JS/CSS comment recognition and parsed MO messages. Only known display arguments and unchanged translation placeholders qualify; ambiguous strings, markup, directives, file type changes and mixed functional edits retain the appropriate checks. Plain-copy skips are not a release artifact: build the exact reviewed source explicitly when needed.
+The scope decision uses native PHP tokens, Python AST, conservative JS/CSS comment recognition and parsed MO messages. Only known display arguments and unchanged translation placeholders qualify; explicit test wording dependencies, invalid or ambiguous format tokens, markup, directives, file type changes and mixed functional edits retain the appropriate checks. Plain-copy skips are not a release artifact: build the exact reviewed source explicitly when needed.
 
 Required check names stay unchanged, and a failed or missing selector fails closed. No duplicate main-push run. The large direct-source scale test runs once on current PHP; ordinary migration behavior and compatibility remain checked on minimum PHP. Manual dispatch requests the full native suite; run browser or external qualification separately when needed. Use the effective merge-tree evidence, not just the last commit. A new documentation commit on a functional PR does not erase its earlier functional changes. The selector lists affected optional native CLI/Bridge/baseline qualification; these use explicit reviewed artifacts, not arbitrary live integrations.
 
@@ -74,7 +74,7 @@ Requires local redis-server/redis-cli and PHP redis. The runner owns a private U
 
 ### Browser integration
 
-Install Caddy, OpenSSL, Node.js and full Playwright Chromium (not only headless shell; the real contact-autofill test uses Chromium CDP). Run:
+Install Caddy, OpenSSL, Node.js and Playwright with a full Chromium-based browser (not only headless shell; the contact-autofill test uses Chromium CDP). CI reuses installed Chrome when available and otherwise installs Chromium. Locally select an installed supported channel with `ACH_BROWSER_CHANNEL` or use the default Playwright browser. Run:
 
     ACH_BROWSER_ONLY=1 scripts/test-integration.sh
 

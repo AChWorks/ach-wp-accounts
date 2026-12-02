@@ -7,7 +7,7 @@ const base=process.env.ACH_BROWSER_URL;
 assert.match(base,/^https:\/\/127\.0\.0\.1:\d+$/);
 
 (async()=>{
-    const browser=await chromium.launch({headless:true});
+    const browser=await chromium.launch({headless:true,channel:process.env.ACH_BROWSER_CHANNEL||undefined});
     try {
         execFileSync(process.env.PHP_BIN||'php',[path.join(__dirname,'browser-directory-fixture.php')]);
         const adminContext=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:900}});

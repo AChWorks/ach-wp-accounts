@@ -243,7 +243,7 @@ async function changeWithPassword(root) {
     await q(root,'password').waitFor({state:'visible'});
 }
 (async()=>{
-    const browser=await chromium.launch({headless:true});
+    const browser=await chromium.launch({headless:true,channel:process.env.ACH_BROWSER_CHANNEL||undefined});
     try {
         await probe(browser,'cancel profile change restores verified identity and focus',async page=>{
             const root=await profile(page);

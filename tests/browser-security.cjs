@@ -46,7 +46,7 @@ const mock=()=>{
     },remove(id){panels.get(id)?.replaceChildren();panels.delete(id);}};
 };
 (async()=>{
-    const browser=await chromium.launch({headless:true});
+    const browser=await chromium.launch({headless:true,channel:process.env.ACH_BROWSER_CHANNEL||undefined});
     try {
         command('english');
         for(const [mode,vendor,mobile] of [['off','ok','09125557881'],['emergency','ok','09125557882'],['emergency','offline','09125557883']]){

@@ -102,12 +102,12 @@ class Scope(unittest.TestCase):
         for path,old,new,expected in [
             ("includes/Settings.php","<?php\n// old\nreturn 1;","<?php\n// new\nreturn 1;",True),
             ("includes/Settings.php","<?php\n// old\nreturn 1;","<?php\n// new\nreturn 2;",False),
-            ("includes/AuthPage.php","<?php esc_html_e('Continue','ach-wp-accounts');","<?php esc_html_e('Next','ach-wp-accounts');",True),
-            ("includes/AdminView.php","<?php self::input('name',__('Name','ach-wp-accounts'),$value);","<?php self::input('name',__('Display name','ach-wp-accounts'),$value);",True),
+            ("includes/AuthPage.php","<?php esc_html_e('Scope old label','ach-wp-accounts');","<?php esc_html_e('Scope new label','ach-wp-accounts');",True),
+            ("includes/AdminView.php","<?php self::input('name',__('Scope old label','ach-wp-accounts'),$value);","<?php self::input('name',__('Scope new label','ach-wp-accounts'),$value);",True),
             ("includes/AdminView.php","<?php self::input(__('name','ach-wp-accounts'),'Label',$value);","<?php self::input(__('other','ach-wp-accounts'),'Label',$value);",False),
-            ("includes/AuthPage.php","<?php echo FormField::render($id,__('Name','ach-wp-accounts'),[]);","<?php echo FormField::render($id,__('Full name','ach-wp-accounts'),[]);",True),
-            ("includes/AdminView.php","<?php self::endForm(__('Save changes','ach-wp-accounts'));","<?php self::endForm(__('Save','ach-wp-accounts'));",True),
-            ("includes/Frontend.php","<?php $strings=['continue'=>__('Verify','ach-wp-accounts')];","<?php $strings=['continue'=>__('Continue','ach-wp-accounts')];",True),
+            ("includes/AuthPage.php","<?php echo FormField::render($id,__('Scope old label','ach-wp-accounts'),[]);","<?php echo FormField::render($id,__('Scope new label','ach-wp-accounts'),[]);",True),
+            ("includes/AdminView.php","<?php self::endForm(__('Save changes','ach-wp-accounts'));","<?php self::endForm(__('Scope save label','ach-wp-accounts'));",True),
+            ("includes/Frontend.php","<?php $strings=['continue'=>__('Scope old label','ach-wp-accounts')];","<?php $strings=['continue'=>__('Scope new label','ach-wp-accounts')];",True),
             ("includes/Frontend.php","<?php $strings=['continue'=>__('Verify','ach-wp-accounts')];","<?php $strings=['cancel'=>__('Continue','ach-wp-accounts')];",False),
             ("includes/AuthPage.php","<?php esc_html_e('OTP {code}','ach-wp-accounts');","<?php esc_html_e('OTP {wrong}','ach-wp-accounts');",False),
             ("includes/AuthPage.php","<?php if (esc_html__('Yes','ach-wp-accounts')==='Yes') {}","<?php if (esc_html__('No','ach-wp-accounts')==='Yes') {}",False),
@@ -118,6 +118,11 @@ class Scope(unittest.TestCase):
         ]:
             with self.subTest(path=path,old=old):
                 self.assertEqual(ci.copy_change(path,old.encode(),new.encode()),expected)
+
+    def test_asserted_display_copy(self):
+        old = b"<?php $strings=['sign_in_success'=>__('Sign-in successful.','ach-wp-accounts')];"
+        new = old.replace(b"Sign-in successful.", b"Scope changed label")
+        self.assertFalse(ci.copy_change("includes/Frontend.php", old, new))
 
     def test_python_comments(self):
         self.assertTrue(ci.copy_change("scripts/build-release.py",b"# old\nprint(1)",b"# new\nprint(1)"))
@@ -150,11 +155,13 @@ class Scope(unittest.TestCase):
             for k,v in rows:
                 right.append((len(v),start+len(raw)));raw+=v+b"\0"
             return struct.pack("<7I",0x950412de,0,n,originals,translated,0,0)+b"".join(struct.pack("<2I",*r) for r in left+right)+raw
-        a=mo({"Continue":"Continue","Use %d":"Use %d","Code {code}":"Code {code}"})
-        b=mo({"Continue":"Next","Use %d":"Enter %d","Code {code}":"OTP {code}","New":"New"})
+        a=mo({"Scope sample label":"Scope sample label","Use %d":"Use %d","Scope code {code}":"Scope code {code}"})
+        b=mo({"Scope sample label":"Scope next sample","Use %d":"Enter %d","Scope code {code}":"Scope OTP {code}","Scope extra translation":"Scope extra translation"})
         self.assertTrue(ci.copy_change("languages/test.mo",a,b))
-        self.assertFalse(ci.copy_change("languages/test.mo",a,mo({"Continue":"Next","Use %d":"Use %s","Code {code}":"OTP {code}"})))
-        self.assertFalse(ci.copy_change("languages/test.mo",a,mo({"Continue":"Next","Use %d":"Use %d","Code {code}":"OTP"})))
+        self.assertFalse(ci.copy_change("languages/test.mo",a,mo({"Scope sample label":"Scope next sample","Use %d":"Use %s","Scope code {code}":"Scope OTP {code}"})))
+        self.assertFalse(ci.copy_change("languages/test.mo",a,mo({"Scope sample label":"Scope next sample","Use %d":"Use %d","Scope code {code}":"OTP"})))
+        self.assertFalse(ci.copy_change("languages/test.mo",a,mo({"Scope sample label":"Scope next sample","Use %d":"Use %d %Q","Scope code {code}":"Scope OTP {code}"})))
+        self.assertFalse(ci.copy_change("languages/test.mo",a,mo({"Scope sample label":"Scope next sample","Use %d":"Use %d {","Scope code {code}":"Scope OTP {code}"})))
         self.assertFalse(ci.copy_change("languages/test.mo",a,b"invalid"))
 
     def test_real_effective_merge_diff(self):

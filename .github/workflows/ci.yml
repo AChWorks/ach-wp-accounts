@@ -47,7 +47,6 @@ jobs:
     timeout-minutes: 12
     env:
       PHP_VERSION: '8.1'
-      CI_PLAN: ${{ needs.plan.outputs.plan }}
       ACH_TEST_CASES: ${{ needs.plan.outputs.minimum_cases }}
     steps: &validation_steps
       - name: Require a successful scope decision
@@ -64,9 +63,13 @@ jobs:
           coverage: none
       - name: Lint affected PHP sources
         if: needs.plan.outputs.php_lint == 'true'
+        env:
+          CI_PLAN: ${{ needs.plan.outputs.plan }}
         run: python3 scripts/ci-plan.py --lint php
       - name: Lint affected non-PHP sources
         if: env.PHP_VERSION == '8.5' && needs.plan.outputs.other_lint == 'true'
+        env:
+          CI_PLAN: ${{ needs.plan.outputs.plan }}
         run: python3 scripts/ci-plan.py --lint other
       - name: Install required fixture tooling only
         if: env.ACH_TEST_CASES != '' || (env.PHP_VERSION == '8.1' && needs.plan.outputs.compat == 'true') || (env.PHP_VERSION == '8.5' && needs.plan.outputs.browser != '')
@@ -99,7 +102,12 @@ jobs:
         if: env.PHP_VERSION == '8.5' && needs.plan.outputs.browser != ''
         run: |
           npm install --prefix "$RUNNER_TEMP/ach-browser" --no-save --no-audit --no-fund --ignore-scripts playwright@1.65.2
-          "$RUNNER_TEMP/ach-browser/node_modules/.bin/playwright" install --with-deps chromium
+          if command -v google-chrome >/dev/null; then
+            google-chrome --version
+            echo "ACH_BROWSER_CHANNEL=chrome" >> "$GITHUB_ENV"
+          else
+            "$RUNNER_TEMP/ach-browser/node_modules/.bin/playwright" install --with-deps chromium
+          fi
       - name: Run affected native browser suites
         if: env.PHP_VERSION == '8.5' && needs.plan.outputs.browser != ''
         env:
@@ -130,6 +138,5 @@ jobs:
     timeout-minutes: 30
     env:
       PHP_VERSION: '8.5'
-      CI_PLAN: ${{ needs.plan.outputs.plan }}
       ACH_TEST_CASES: ${{ needs.plan.outputs.cases }}
     steps: *validation_steps

@@ -17,7 +17,7 @@ async function capture(locator,name){
     await locator.screenshot({path:path.join(process.env.ACH_UI_EVIDENCE_DIR,name+'.jpg'),type:'jpeg',quality:75});
 }
 (async()=>{
-    const browser=await chromium.launch({headless:true,channel:'chromium'});
+    const browser=await chromium.launch({headless:true,channel:process.env.ACH_BROWSER_CHANNEL||'chromium'});
     try{
         for(const code of process.env.ACH_TEST_PERSIAN==='1'?['','fa_IR']:['']){
             locale(code);

@@ -198,7 +198,7 @@ async function tokenPaid(page,button,email,expectedToken,save=false,id=0) {
     assert.equal(fs.readFileSync(otpFile,'utf8'),sms,'Qualified customer was asked for another OTP');
 }
 (async()=>{
-    const browser=await chromium.launch({headless:true});
+    const browser=await chromium.launch({headless:true,channel:process.env.ACH_BROWSER_CHANNEL||undefined});
     try {
         const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844}});
         const page=await context.newPage();

@@ -17,7 +17,7 @@ async function capture(page,name,locator=null) {
     else await page.screenshot(options);
 }
 (async()=>{
-    const browser=await chromium.launch({headless:true});
+    const browser=await chromium.launch({headless:true,channel:process.env.ACH_BROWSER_CHANNEL||undefined});
     try {
         const adminContext=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:900}});
         const admin=await adminContext.newPage();
