@@ -40,3 +40,5 @@ Keep mobile signup disabled until existing mappings are reconciled. Use the [rev
 | [Issues](https://github.com/AChWorks/ach-wp-accounts/issues) · [Releases](https://github.com/AChWorks/ach-wp-accounts/releases) | Work tracking, review/delivery evidence and version history |
 
 [License](LICENSE).
+
+<!-- Temporary CI scope verification; not for integration. -->
