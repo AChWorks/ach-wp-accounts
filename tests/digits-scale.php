@@ -16,7 +16,15 @@ global $wpdb;
 $admin=get_user_by('login','fixture_admin');
 wp_set_current_user($admin->ID);
 $baseline=Migration::run(['source'=>'digits']);
-scaleCheck($baseline['total']===6 && $baseline['source_report']['draft_available'],'Unexpected direct fixture baseline');
+// The complete suite also exercises the six mixed states from digits-audit;
+// a focused scale run starts with no source rows. Never run the audit suite
+// just to prepare this case, and preserve all prior classifications if present.
+$baselineCount=$baseline['total'];
+$baselineStates=array_count_values(array_column($baseline['items'],'state'));
+scaleCheck(($baselineCount===0 && $baselineStates===[] && $baseline['digest']==='') ||
+    ($baselineCount===6 && $baseline['source_report']['draft_available'] &&
+        $baselineStates==array_count_values(['source_conflict','source_conflict','ineligible_account',
+            'ineligible_account','identity_conflict','already_bound'])), 'Unexpected direct fixture baseline');
 $nativeBefore=(int)$wpdb->get_var("SELECT COUNT(*) FROM $wpdb->users");
 $prefix='fixture_digits_scale_';
 $count=3791;
@@ -57,14 +65,14 @@ $scanStarted=microtime(true);
 do {
     $page=Migration::run(['source'=>'digits','offset'=>$offset,'limit'=>100]);
     $digest??=$page['digest'];
-    scaleCheck($page['digest']===$digest && $page['total']===$count+6 &&
-        $page['source_report']['draft_rows']===$count+6,'Site-local scale digest or source coverage drift');
+    scaleCheck($page['digest']===$digest && $page['total']===$count+$baselineCount &&
+        $page['source_report']['draft_rows']===$count+$baselineCount,'Site-local scale digest or source coverage drift');
     foreach ($page['items'] as $item) { $states[$item['state']]=($states[$item['state']]??0)+1; }
     $offset=$page['next_offset'];$pages++;
 } while ($offset!==null);
-scaleCheck($pages===38 && ($states['ready']??0)===$count && ($states['source_conflict']??0)===2 &&
-    ($states['ineligible_account']??0)===2 && ($states['identity_conflict']??0)===1 &&
-    ($states['already_bound']??0)===1 && array_sum($states)===$count+6,'Direct full-size preview misclassified source: '.wp_json_encode(['pages'=>$pages,'states'=>$states,'baseline'=>array_count_values(array_column($baseline['items'],'state'))]));
+$expectedPreview=$baselineStates+['ready'=>$count];
+scaleCheck($pages===(int)ceil(($count+$baselineCount)/100) && $states==$expectedPreview,
+    'Direct full-size preview misclassified source: '.wp_json_encode(['pages'=>$pages,'states'=>$states,'baseline'=>$baselineStates]));
 $previewSeconds=microtime(true)-$scanStarted;
 $applyStarted=microtime(true);
 $offset=0;$states=[];
@@ -79,9 +87,8 @@ $matched=(int)$wpdb->get_var($wpdb->prepare(
      INNER JOIN $wpdb->usermeta m ON m.user_id=u.ID AND m.meta_key='digits_phone' AND m.meta_value=i.mobile
      WHERE u.user_login LIKE %s AND i.source='digits' AND i.source_ref=%s AND i.verified_at=0",
     $wpdb->esc_like($prefix).'%',$digest));
-scaleCheck(($states['imported']??0)===$count && ($states['already_bound']??0)===1 &&
-    ($states['source_conflict']??0)===2 && ($states['ineligible_account']??0)===2 &&
-    ($states['identity_conflict']??0)===1 && array_sum($states)===$count+6 &&
+$expectedApply=$baselineStates+['imported'=>$count];
+scaleCheck($states==$expectedApply &&
     $matched===$count && (int)$wpdb->get_var("SELECT COUNT(*) FROM $wpdb->users")===$nativeTotal,
     'Direct site-scale import did not preserve native accounts, mapping or pending verification');
 $managed=(int)$wpdb->get_var($wpdb->prepare(
