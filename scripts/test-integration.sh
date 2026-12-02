@@ -35,7 +35,13 @@ else
     curl --fail --silent --show-error --location --max-time 120 "https://wordpress.org/wordpress-$wp_version.tar.gz" -o "$lab/wp.tar.gz"
 fi
 tar -xzf "$lab/wp.tar.gz" -C "$lab"
-if [[ "${COMPATIBILITY_ONLY:-0}" != 1 ]]; then
+need_wc=1
+schedule=
+if [[ "${COMPATIBILITY_ONLY:-0}" != 1 && "${ACH_BROWSER_ONLY:-0}" != 1 && "${ACH_BASELINE_UPGRADE:-0}" != 1 ]]; then
+    schedule="$(python3 "$repo/scripts/ci-plan.py" --schedule)"
+    if [[ "$schedule" != *:wc* ]]; then need_wc=0; fi
+fi
+if [[ "${COMPATIBILITY_ONLY:-0}" != 1 && "$need_wc" == 1 ]]; then
     wc_version="${WC_VERSION:-11.3.1}"
     if [[ -n "${WC_ARCHIVE:-}" ]]; then
         cp -- "$WC_ARCHIVE" "$lab/wc.zip"
@@ -58,10 +64,33 @@ mariadb --no-defaults --socket="$socket" -uroot -e "CREATE DATABASE accounts_fix
 mkdir "$lab/wordpress/wp-content/plugins/ach-wp-accounts"
 if [[ "${ACH_BASELINE_UPGRADE:-0}" == 1 ]]; then
     [[ "${COMPATIBILITY_ONLY:-0}" != 1 && "${ACH_BROWSER_ONLY:-0}" != 1 ]]
-    baseline="$(git -C "$repo" rev-parse 'v0.4.0^{commit}')"
-    [[ "$baseline" == eaa871555eac536f82238fa90032161ea196e3ce ]]
-    git -C "$repo" archive "$baseline" ach-wp-accounts.php includes assets languages | tar -xf - -C "$lab/wordpress/wp-content/plugins/ach-wp-accounts/"
-    echo "Exact baseline $baseline"
+    : "${ACH_BASELINE_TAG:?Supply the reviewed stable tag}"
+    : "${ACH_BASELINE_ARCHIVE:?Supply the exact published stable ZIP}"
+    : "${ACH_BASELINE_MANIFEST:?Supply its published release manifest}"
+    [[ "$ACH_BASELINE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+    baseline="$(git -C "$repo" rev-parse "refs/tags/$ACH_BASELINE_TAG^{commit}")"
+    export ACH_BASELINE_VERSION="${ACH_BASELINE_TAG#v}"
+    mkdir "$lab/baseline-source"
+    git -C "$repo" archive "$baseline" ach-wp-accounts.php includes assets languages LICENSE | tar -xf - -C "$lab/baseline-source"
+    python3 "$repo/scripts/build-release.py" --source "$lab/baseline-source" --candidate --output "$lab/baseline-package"
+    # Verify the published archive and manifest against the tagged runtime
+    # contents before extracting anything into the disposable fixture.
+    python3 - "$ACH_BASELINE_ARCHIVE" "$ACH_BASELINE_MANIFEST" "$lab/baseline-package/ach-wp-accounts.zip" <<'PYBASE'
+import hashlib, json, os, sys, zipfile
+from pathlib import Path
+archive, manifest, source = map(Path, sys.argv[1:])
+meta = json.loads(manifest.read_text())
+digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+assert meta["version"] == os.environ["ACH_BASELINE_VERSION"], "Baseline tag/manifest version mismatch"
+assert meta["slug"] == "ach-wp-accounts" and meta["package"] == "ach-wp-accounts.zip"
+assert meta["sha256"] == digest and meta["size"] == archive.stat().st_size, "Baseline archive integrity mismatch"
+with zipfile.ZipFile(archive) as released, zipfile.ZipFile(source) as tagged:
+    assert sorted(released.namelist()) == sorted(tagged.namelist()), "Baseline package layout differs from tag"
+    assert all(released.read(name) == tagged.read(name) for name in tagged.namelist()), "Baseline runtime differs from tag"
+print("Verified baseline published archive SHA-256 " + digest)
+PYBASE
+    unzip -q "$ACH_BASELINE_ARCHIVE" -d "$lab/wordpress/wp-content/plugins"
+    echo "Exact baseline $ACH_BASELINE_TAG $baseline"
 else
     cp -R "$repo/ach-wp-accounts.php" "$repo/includes" "$repo/assets" "$repo/languages" "$lab/wordpress/wp-content/plugins/ach-wp-accounts/"
 fi
@@ -111,85 +140,7 @@ require_once ABSPATH . 'wp-settings.php';
 PHP
 # wp-load.php defines ABSPATH before reading this config.
 "$php_bin" "$repo/tests/install.php"
-if [[ "${ACH_BASELINE_UPGRADE:-0}" == 1 ]]; then
-    "$php_bin" "$repo/tests/baseline-upgrade.php" prepare
-    # Reuse the actual native update path against a synthetic stable-release
-    # response; build bytes from this candidate without any publication.
-    python3 "$repo/scripts/build-release.py" --output "$lab/release-fixture" --tested-wp "$wp_version"
-    python3 "$repo/scripts/build-release.py" --candidate --output "$lab/staging-package"
-    cmp "$lab/release-fixture/ach-wp-accounts.zip" "$lab/staging-package/ach-wp-accounts.zip"
-    "$php_bin" "$repo/tests/updater.php"
-    "$php_bin" "$repo/tests/baseline-upgrade.php" verify
-    exit 0
-fi
-if [[ "${COMPATIBILITY_ONLY:-0}" == 1 ]]; then
-    "$php_bin" "$repo/tests/compatibility.php"
-    if "$php_bin" -r 'exit(version_compare($argv[1], "6.3", ">=") ? 0 : 1);' "$wp_version"; then
-        "$php_bin" "$repo/tests/standalone.php"
-    else
-        "$php_bin" "$repo/tests/compatibility.php" forced-active
-    fi
-    exit 0
-fi
-if [[ "${ACH_BROWSER_ONLY:-0}" == 1 ]]; then
-    bash "$repo/scripts/test-browser-fixture.sh"
-    exit 0
-fi
-# During development, run selected test programs in the same disposable
-# fixture. The default CI path always executes the complete suite.
-if [[ -n "${ACH_TEST_CASES:-}" ]]; then
-    read -r -a cases <<< "$ACH_TEST_CASES"
-    for name in "${cases[@]}"; do
-        [[ "$name" =~ ^[a-z][a-z0-9-]*$ && -f "$repo/tests/$name.php" ]]
-        "$php_bin" "$repo/tests/$name.php"
-    done
-    exit 0
-fi
-if [[ -n "${OBJECT_CACHE_ARCHIVE:-}" ]]; then
-    # Verify the actual external backend and cross-process persistence; never
-    # report an object-cache pass if WordPress silently used its runtime cache.
-    "$php_bin" -r 'require getenv("ACH_TEST_WP")."/wp-load.php"; if (!wp_using_ext_object_cache() || !$GLOBALS["wp_object_cache"]->redis_status() || !wp_cache_set("probe", "persisted", "ach-wpa-fixture", 60)) exit(1);'
-    "$php_bin" -r 'require getenv("ACH_TEST_WP")."/wp-load.php"; if (!wp_using_ext_object_cache() || !$GLOBALS["wp_object_cache"]->redis_status() || wp_cache_get("probe", "ach-wpa-fixture") !== "persisted") exit(1); echo "PASS: Redis external object cache, cross-process persistence".PHP_EOL;'
-fi
-"$php_bin" "$repo/tests/integration.php"
-"$php_bin" "$repo/tests/security.php"
-"$php_bin" "$repo/tests/manual-verification.php"
-"$php_bin" "$repo/tests/manual-reconnect.php"
-
-"$php_bin" "$repo/tests/providers.php"
-"$php_bin" "$repo/tests/abilities.php"
-"$php_bin" "$repo/tests/standalone.php"
-"$php_bin" "$repo/tests/woocommerce.php"
-"$php_bin" "$repo/tests/accounts.php"
-"$php_bin" "$repo/tests/experience.php"
-"$php_bin" "$repo/tests/native-registration.php"
-"$php_bin" "$repo/tests/native-machine.php"
-"$php_bin" "$repo/tests/native-password-alias.php"
-"$php_bin" "$repo/tests/checkout.php"
-"$php_bin" "$repo/tests/purchase.php"
-"$php_bin" "$repo/tests/frontend.php"
-"$php_bin" "$repo/tests/directory.php"
-"$php_bin" "$repo/tests/operations.php"
-"$php_bin" "$repo/tests/admin.php"
-"$php_bin" "$repo/tests/lifecycle.php"
-"$php_bin" "$repo/tests/review-remediation.php"
-"$php_bin" "$repo/tests/digits-audit.php"
-# Optional pinned, locally provided WP-CLI distribution. No CI download or
-# runtime dependency. The commands use only this private fixture.
-if [[ -n "${WP_CLI_PHAR:-}" ]]; then
-    "$php_bin" "$repo/tests/cli.php"
-fi
-# Optional exact external integration packages, supplied by the operator.
-# Install only into this disposable fixture; no runtime dependency or CI download.
-if [[ -n "${BRIDGE_ARCHIVE:-}" || -n "${ADAPTER_ARCHIVE:-}" ]]; then
-    : "${BRIDGE_ARCHIVE:?Supply the reviewed Bridge ZIP}"
-    : "${ADAPTER_ARCHIVE:?Supply the reviewed MCP Adapter ZIP}"
-    unzip -q "$BRIDGE_ARCHIVE" -d "$lab/wordpress/wp-content/plugins"
-    unzip -q "$ADAPTER_ARCHIVE" -d "$lab/wordpress/wp-content/plugins"
-    "$php_bin" "$repo/tests/bridge.php" activate
-    "$php_bin" "$repo/tests/bridge.php"
-fi
-"$php_bin" "$repo/tests/digits-scale.php"
+prepare_release_fixture() {
 # Simulate a reviewed stable release without tagging or publishing.
 release_source="$lab/release-source"
 mkdir "$release_source"
@@ -254,5 +205,68 @@ with zipfile.ZipFile(output / "ach-wp-accounts.zip") as z:
     assert all(z.read(n) == (source / n.removeprefix("ach-wp-accounts/")).read_bytes() for n in expected)
 print("PASS: exact runtime-only staging ZIP without release manifest")
 PY_CANDIDATE
-"$php_bin" "$repo/tests/updater.php"
-"$php_bin" "$repo/tests/purge.php"
+}
+
+if [[ "${ACH_BASELINE_UPGRADE:-0}" == 1 ]]; then
+    "$php_bin" "$repo/tests/baseline-upgrade.php" prepare
+    # Reuse the actual native update path against a synthetic stable-release
+    # response; build bytes from this candidate without any publication.
+    python3 "$repo/scripts/build-release.py" --output "$lab/release-fixture" --tested-wp "$wp_version"
+    python3 "$repo/scripts/build-release.py" --candidate --output "$lab/staging-package"
+    cmp "$lab/release-fixture/ach-wp-accounts.zip" "$lab/staging-package/ach-wp-accounts.zip"
+    "$php_bin" "$repo/tests/updater.php"
+    "$php_bin" "$repo/tests/baseline-upgrade.php" verify
+    exit 0
+fi
+if [[ "${COMPATIBILITY_ONLY:-0}" == 1 ]]; then
+    "$php_bin" "$repo/tests/compatibility.php"
+    if "$php_bin" -r 'exit(version_compare($argv[1], "6.3", ">=") ? 0 : 1);' "$wp_version"; then
+        "$php_bin" "$repo/tests/standalone.php"
+    else
+        "$php_bin" "$repo/tests/compatibility.php" forced-active
+    fi
+    exit 0
+fi
+if [[ "${ACH_BROWSER_ONLY:-0}" == 1 ]]; then
+    bash "$repo/scripts/test-browser-fixture.sh"
+    exit 0
+fi
+if [[ -n "${OBJECT_CACHE_ARCHIVE:-}" ]]; then
+    # Verify the actual external backend and cross-process persistence; never
+    # report an object-cache pass if WordPress silently used its runtime cache.
+    "$php_bin" -r 'require getenv("ACH_TEST_WP")."/wp-load.php"; if (!wp_using_ext_object_cache() || !$GLOBALS["wp_object_cache"]->redis_status() || !wp_cache_set("probe", "persisted", "ach-wpa-fixture", 60)) exit(1);'
+    "$php_bin" -r 'require getenv("ACH_TEST_WP")."/wp-load.php"; if (!wp_using_ext_object_cache() || !$GLOBALS["wp_object_cache"]->redis_status() || wp_cache_get("probe", "ach-wpa-fixture") !== "persisted") exit(1); echo "PASS: Redis external object cache, cross-process persistence".PHP_EOL;'
+fi
+# The schedule is shared with CI; no parallel hardcoded lists. Activation
+# is setup, not a reason to run a prerequisite regression suite.
+accounts_active=0
+wc_active=0
+while IFS=: read -r name mode; do
+    [[ -n "$name" ]] || continue
+    if (( !accounts_active )); then
+        if [[ "$name" != integration ]]; then
+            "$php_bin" "$repo/tests/fixture-activate.php" accounts
+        fi
+        accounts_active=1
+    fi
+    if [[ "$mode" == wc ]] && (( !wc_active )); then
+        if [[ "$name" != woocommerce ]]; then
+            "$php_bin" "$repo/tests/fixture-activate.php" woocommerce
+        fi
+        wc_active=1
+    fi
+    if [[ "$name" == updater ]]; then
+        prepare_release_fixture
+    fi
+    if [[ "$name" == bridge ]]; then
+        : "${BRIDGE_ARCHIVE:?Supply the reviewed Bridge ZIP}"
+        : "${ADAPTER_ARCHIVE:?Supply the reviewed MCP Adapter ZIP}"
+        unzip -q "$BRIDGE_ARCHIVE" -d "$lab/wordpress/wp-content/plugins"
+        unzip -q "$ADAPTER_ARCHIVE" -d "$lab/wordpress/wp-content/plugins"
+        "$php_bin" "$repo/tests/bridge.php" activate
+    fi
+    echo "=== $name ==="
+    started=$SECONDS
+    "$php_bin" "$repo/tests/$name.php"
+    echo "Completed $name in $((SECONDS-started))s"
+done <<< "$schedule"

@@ -1,8 +1,6 @@
-name: Foundation validation
+name: Scoped validation
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,62 +8,107 @@ concurrency:
   group: accounts-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  integration:
-    name: WP/WC integration (PHP ${{ matrix.php }})
+  plan:
+    name: Select affected checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        php: ['8.1', '8.5']
+    outputs:
+      plan: ${{ steps.scope.outputs.plan }}
+      php: ${{ steps.scope.outputs.php }}
+      php_lint: ${{ steps.scope.outputs.php_lint }}
+      other_lint: ${{ steps.scope.outputs.other_lint }}
+      compat: ${{ steps.scope.outputs.compat }}
+      full: ${{ steps.scope.outputs.full }}
+      cases: ${{ steps.scope.outputs.cases }}
+      package: ${{ steps.scope.outputs.package }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
-          php-version: ${{ matrix.php }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Determine effective change scope
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            python3 scripts/ci-plan.py --manual
+          else
+            python3 scripts/ci-plan.py
+          fi
+  # Preserve existing protected-branch check names. Skipped jobs satisfy
+  # required checks only when the selector succeeded; errors fail both gates.
+  minimum:
+    name: WP/WC integration (PHP 8.1)
+    needs: plan
+    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.plan == '' || needs.plan.outputs.php == 'true' || needs.plan.outputs.php_lint == 'true' || needs.plan.outputs.compat == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      PHP_VERSION: '8.1'
+      CI_PLAN: ${{ needs.plan.outputs.plan }}
+      ACH_TEST_CASES: ${{ needs.plan.outputs.cases }}
+    steps: &validation_steps
+      - name: Require a successful scope decision
+        if: needs.plan.result != 'success' || needs.plan.outputs.plan == ''
+        run: exit 1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        if: needs.plan.outputs.php == 'true' || needs.plan.outputs.php_lint == 'true' || (env.PHP_VERSION == '8.1' && needs.plan.outputs.compat == 'true')
+        with:
+          php-version: ${{ env.PHP_VERSION }}
           extensions: mysqli, mbstring, curl, xml, intl, zip
           coverage: none
-      - name: Install fixture database tooling
+      - name: Lint affected PHP sources
+        if: needs.plan.outputs.php_lint == 'true'
+        run: python3 scripts/ci-plan.py --lint php
+      - name: Lint affected non-PHP sources
+        if: env.PHP_VERSION == '8.5' && needs.plan.outputs.other_lint == 'true'
+        run: python3 scripts/ci-plan.py --lint other
+      - name: Install fixture database tooling only when needed
+        if: needs.plan.outputs.php == 'true' || (env.PHP_VERSION == '8.1' && needs.plan.outputs.compat == 'true')
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y mariadb-server mariadb-client unzip
-      - name: Validate PHP and shell syntax
+          if ! command -v mariadbd >/dev/null || ! command -v mariadb-install-db >/dev/null || ! command -v mariadb >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y mariadb-server mariadb-client unzip
+          fi
+      - name: Run affected isolated WordPress/WooCommerce cases
+        if: needs.plan.outputs.php == 'true' && (needs.plan.outputs.full == 'true' || needs.plan.outputs.cases != '')
+        env:
+          FULL: ${{ needs.plan.outputs.full }}
         run: |
-          git ls-files -z '*.php' | xargs -0 -n 1 php -l
-          bash -n scripts/test-integration.sh scripts/test-browser-fixture.sh
-          node --check assets/accounts.js
-          node --check assets/checkout-block.js
-          node --check assets/customer-directory.js
-          node --check tests/browser-checkout.cjs
-          node --check tests/browser-ux.cjs
-          node --check tests/browser-field-geometry.cjs
-          node --check tests/browser-interaction.cjs
-          node --check tests/browser-field-states.cjs
-          node --check tests/browser-security.cjs
-          node --check tests/browser-manual.cjs
-          node --check tests/browser-express.js
-          node --check tests/browser-token.js
-          node --check assets/admin.js
-      - name: Run isolated WordPress and WooCommerce tests
-        run: scripts/test-integration.sh
-      - name: Verify native core minimum and unsupported older core
-        if: matrix.php == '8.1'
+          if [[ "$FULL" == true ]]; then
+            unset ACH_TEST_CASES
+          fi
+          scripts/test-integration.sh
+      - name: Verify native minimum and unsupported older core
+        if: env.PHP_VERSION == '8.1' && needs.plan.outputs.compat == 'true'
         run: |
           COMPATIBILITY_ONLY=1 WP_VERSION=6.3 scripts/test-integration.sh
           COMPATIBILITY_ONLY=1 WP_VERSION=6.2.2 scripts/test-integration.sh
-      # The tested merge tree is recorded by Actions; verify that identity
-      # before installing the artifact. This is not a release or deployment.
       - name: Prepare exact staging package
-        if: matrix.php == '8.5' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: env.PHP_VERSION == '8.5' && needs.plan.outputs.package == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         run: |
           git rev-parse HEAD HEAD^{tree}
           python3 scripts/build-release.py --candidate --output "$RUNNER_TEMP/ach-wp-accounts-candidate"
           sha256sum "$RUNNER_TEMP/ach-wp-accounts-candidate/ach-wp-accounts.zip"
       - name: Upload staging ZIP as-is
-        if: matrix.php == '8.5' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: env.PHP_VERSION == '8.5' && needs.plan.outputs.package == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ runner.temp }}/ach-wp-accounts-candidate/ach-wp-accounts.zip
           archive: false
           retention-days: 3
           if-no-files-found: error
+  current:
+    name: WP/WC integration (PHP 8.5)
+    needs: plan
+    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.plan == '' || needs.plan.outputs.php == 'true' || needs.plan.outputs.php_lint == 'true' || needs.plan.outputs.other_lint == 'true' || needs.plan.outputs.package == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      PHP_VERSION: '8.5'
+      CI_PLAN: ${{ needs.plan.outputs.plan }}
+      ACH_TEST_CASES: ${{ needs.plan.outputs.cases }}
+    steps: *validation_steps

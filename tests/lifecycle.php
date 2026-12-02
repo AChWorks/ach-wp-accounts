@@ -55,6 +55,14 @@ $adminToken=$adminSessions->create(time()+3600);
 Identity::bind($f,'09123330006','absent');
 Identity::bind($g,'09123330007','absent');
 $reserved=Identity::reserveRegistration('09123330008');
+// Seed the durable interrupted-registration state locally. accounts.php
+// separately proves the real interruption and no-repeat behavior.
+$interrupted=Identity::reserveRegistration('09123330019');
+Identity::markRegistrationStarted($interrupted);
+$interruptedId=wp_insert_user(['user_login'=>$interrupted->registration_login,
+    'user_pass'=>wp_generate_password(32),'role'=>'customer',
+    'meta_input'=>['_ach_accounts_registration'=>$interrupted->revision]]);
+lifeCheck(is_int($interruptedId),'Interrupted registration fixture user missing');
 $manifest=['evidence'=>'Synthetic reviewed source fixture; not a live Digits export','rows'=>[
     ['user_id'=>$a,'mobile'=>'۰۹۱۲۳۳۳۰۰۰۱','selected'=>true],
     ['user_id'=>$b,'mobile'=>'09123330002','selected'=>true],
@@ -185,7 +193,7 @@ wp_set_current_user($admin->ID);
 update_option(Settings::OPTION,$settingsBefore,false);
 
 // Native account recovery never repeats an uncertain registration.
-$pending=Identity::byMobile('+989121111116');
+$pending=Identity::byMobile($interrupted->mobile);
 lifeCheck($pending && (int)$pending->registration_started===1,'Expected interrupted-registration fixture absent');
 $native=get_user_by('login',$pending->registration_login);
 lifeCheck($native instanceof WP_User,'Expected existing native account');

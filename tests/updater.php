@@ -112,20 +112,31 @@ define('FS_METHOD','direct');
 define('DOING_CRON',true);
 $admin=get_user_by('login','fixture_admin');
 wp_set_current_user($admin->ID);
-$settings=Settings::update([
-    'providers'=>['kavenegar'=>[
-        'credentials'=>['api_key'=>'fixture-update-secret'],
-        'default'=>['mode'=>'pattern','template'=>'fixture-update-template'],
-        'purposes'=>[],
-    ]],
-    'selected_provider'=>'kavenegar','auth_enabled'=>true,'checkout_required'=>true,
-],Settings::read()['revision'],true);
+// The exact-baseline fixture already owns its settings and live proof.
+// Avoid changing its revision or masking migration-related loss.
+if (getenv('ACH_BASELINE_UPGRADE') !== '1') {
+    $settings=Settings::update([
+        'providers'=>['kavenegar'=>[
+            'credentials'=>['api_key'=>'fixture-update-secret'],
+            'default'=>['mode'=>'pattern','template'=>'fixture-update-template'],
+            'purposes'=>[],
+        ]],
+        'selected_provider'=>'kavenegar','auth_enabled'=>true,'checkout_required'=>true,
+    ],Settings::read()['revision'],true);
+}
 $settings=Settings::current();
 $cleanup=wp_next_scheduled('ach_wp_accounts_cleanup');
 checkUpdate($cleanup!==false && is_plugin_active($file),'Expected an active fixture and cleanup schedule');
 checkUpdate(version_compare($version,$pluginData['Version'],'>'),'Fixture release is not newer than installed version');
 global $wpdb;
 $identityTable=\ACh\WPAccounts\Schema::table('identities');
+// The focused updater test owns an identity fixture instead of relying on
+// earlier account or migration tests to leave native data behind.
+if (!(int)$wpdb->get_var("SELECT COUNT(*) FROM $identityTable")) {
+    $userId=wp_insert_user(['user_login'=>'fixture_updater_identity','user_pass'=>wp_generate_password(32),'role'=>'customer']);
+    checkUpdate(is_int($userId),'Could not create updater fixture user');
+    \ACh\WPAccounts\Identity::bind($userId,'09121112223','absent');
+}
 $identityHash=hash('sha256',serialize($wpdb->get_results("SELECT * FROM $identityTable ORDER BY mobile")));
 checkUpdate((int)$wpdb->get_var("SELECT COUNT(*) FROM $identityTable")>0,'Identity fixture is empty');
 $skin=new Automatic_Upgrader_Skin();

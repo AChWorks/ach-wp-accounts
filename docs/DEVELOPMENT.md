@@ -28,12 +28,34 @@ Run as an ordinary development user. The runner creates a private WordPress tree
 | --- | --- |
 | `PHP_BIN`, `WP_VERSION`, `WC_VERSION` | Explicit runtime/version matrix; default WP/WC versions are pinned in the runner |
 | `WP_ARCHIVE`, `WC_ARCHIVE` | Reuse exact local archives; installed versions are checked |
-| `ACH_TEST_CASES` | Space-separated existing PHP test basenames for focused feedback; use correct fixture prerequisites |
+| `ACH_TEST_CASES` | Space-separated case names (without `.php`); canonical order, deduplication and native fixture activation are automatic |
 | `WP_CLI_PHAR` | Reviewed local WP-CLI PHAR for actual native command tests |
 | `OBJECT_CACHE_ARCHIVE` | Optional reviewed Redis Object Cache ZIP for real persistence/eviction |
 | `BRIDGE_ARCHIVE`, `ADAPTER_ARCHIVE` | Optional reviewed WP AI Bridge/MCP Adapter ZIPs |
 
-Required CI runs full native integration on PHP 8.1 and 8.5; the 8.1 job also checks WordPress-only compatibility:
+### Change-scoped CI
+
+`python3 scripts/ci-plan.py` selects verification from the effective PR merge tree against its first parent, including additions, removals and renames. `scripts/ci-plan.py --schedule` (via Python) is also the local runner's canonical case inventory and order.
+
+| Change | Automatic verification |
+| --- | --- |
+| README, Markdown documentation, discovery metadata, source-only PO catalog | No integration, lint, database or ZIP jobs; only lightweight scope selection for the protected check names |
+| Runtime CSS, JavaScript, images or compiled translations | Relevant syntax checks where applicable and exact staging ZIP, no unrelated PHP suites |
+| Individual PHP test or bounded runtime module | Its affected native cases on PHP 8.1 and 8.5; runtime changes also build the staging ZIP |
+| Version header only | Native updater/package regression rather than all authentication and checkout cases |
+| Bootstrap, shared security/storage/identity, fixture/CI infrastructure or unclassified paths | Complete native suite; compatibility checks on PHP 8.1 |
+
+The protected check names remain unchanged. A failed or missing scope decision fails the required checks rather than skipping them. There is no repeated main-push run after a reviewed PR. Require evidence for the effective merge tree; refresh validation if the target changes materially. Manual `workflow_dispatch` runs the full suite. A documentation-only commit in a PR containing functional changes does not exempt those functional changes from verification.
+
+For focused local feedback:
+
+    ACH_TEST_CASES=directory scripts/test-integration.sh
+    ACH_TEST_CASES=providers scripts/test-integration.sh
+    python3 tests/ci-plan.py
+
+The provider-only case does not download or activate WooCommerce. Targeted browser and external integration acceptance remain separate, using the relevant suites below when their behavior changes. Pure documentation changes never require those tests. Do not treat arbitrary changes to executable source as copy-only without evidence.
+
+WordPress-only compatibility (bootstrap/shared changes or explicit full validation):
 
     COMPATIBILITY_ONLY=1 WP_VERSION=6.3 scripts/test-integration.sh
     COMPATIBILITY_ONLY=1 WP_VERSION=6.2.2 scripts/test-integration.sh
@@ -60,11 +82,14 @@ The runner creates a fresh loopback HTTPS site, native WP/WC, virtual product, n
 
 The normal suite exercises the native Plugin_Upgrader with synthetic stable metadata, tamper rejection and a newer same-schema deterministic package. It does not certify every schema transition.
 
-For the dedicated historical regression only, check out verified `v0.4.1` in a disposable checkout with `v0.4.0` tag available:
+For release acceptance, select the actual previous published stable tag and its official ZIP and release manifest. Fetch the exact tag and assets from the trusted repository; record their commit and digests. Run against a checkout with the newer stable candidate header:
 
-    ACH_BASELINE_UPGRADE=1 scripts/test-integration.sh
+    ACH_BASELINE_UPGRADE=1 ACH_BASELINE_TAG="$baseline_tag" \
+      ACH_BASELINE_ARCHIVE=/private/ach-wp-accounts.zip \
+      ACH_BASELINE_MANIFEST=/private/ach-wp-accounts-release.json \
+      scripts/test-integration.sh
 
-That entrypoint is pinned to the historical pair; it intentionally fails on later candidates. [Issue #15](https://github.com/AChWorks/ach-wp-accounts/issues/15) tracks reusable baseline selection. For a new release, exercise the actual previous stable runtime ZIP and exact candidate ZIP in an isolated site; assert fresh-process account/password/order/identity/settings, active state, migration and existing OTP/accounting preservation as applicable. A temporary test-only overlay may parameterize the historical assertions until #15 is resolved; never change the release runtime to make the fixture pass. Record exact package digests, environment, commands and outcome in the owning PR/Issue.
+The fixture verifies baseline version, manifest digest/size and tagged runtime contents; it installs that published ZIP and upgrades through the native WordPress updater to the exact deterministic candidate ZIP. Fresh-process checks cover native user/password, order, identity, prior settings and new defaults, active lifecycle/schema/epoch, and an existing unconsumed OTP proof. This is a release/transition qualification, not routine CI. Record exact package digests, environment, commands and outcome in the owning PR/Issue; extend evidence for changed accounting or migration behavior as applicable. Never edit release runtime to make a fixture pass.
 
 ## Runtime boundaries
 
@@ -153,7 +178,7 @@ Native fixture loads Persian catalog; browser fixture validates locale, digits, 
 
 ## Release packaging and native updates
 
-For pre-release acceptance, use the exact PR CI staging ZIP (PHP 8.5 job uploads the raw file; verify workflow/tree and digest) or build:
+For pre-release acceptance, use the exact PR CI staging ZIP (PHP 8.5 job uploads the raw file when runtime/package scope changes; verify workflow/tree and digest) or build:
 
     python3 scripts/build-release.py --candidate --output /private/staging-package
 

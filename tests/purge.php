@@ -16,13 +16,27 @@ global $wpdb;
 $admin=get_user_by('login','fixture_admin');
 wp_set_current_user($admin->ID);
 $file=WP_PLUGIN_DIR.'/ach-wp-accounts/ach-wp-accounts.php';
+// Own the native account, imported recovery marker, order and enabled policy
+// required for these assertions. No dependency on migration or updater tests.
+$id=wp_insert_user(['user_login'=>'fixture_purge_native','user_pass'=>wp_generate_password(32),'role'=>'customer']);
+purgeCheck(is_int($id),'Native purge fixture missing');
+update_user_meta($id,'billing_email','fixture-billing@example.invalid');
+Identity::importReviewedMapping($id,'09121112224',str_repeat('a',64));
+\ACh\WPAccounts\EmailRecovery::preserveImportedPolicy($id,Identity::byUser($id));
+purgeCheck(get_user_meta($id,\ACh\WPAccounts\EmailRecovery::POLICY,true)==='1','Imported recovery marker missing');
+$order=wc_create_order(['customer_id'=>$id]);
+purgeCheck($order instanceof WC_Order,'Native order fixture missing');
+Settings::update([
+    'providers'=>['kavenegar'=>['credentials'=>['api_key'=>'fixture-purge-key'],'default'=>['mode'=>'pattern','template'=>'fixture-purge'],'purposes'=>[]]],
+    'selected_provider'=>'kavenegar','auth_enabled'=>true,'checkout_required'=>true,
+],Settings::read()['revision'],true);
 purgeDenied(fn()=>Lifecycle::purge($file,false));
-purgeDenied(fn()=>Lifecycle::purge($file,true)); // enabled checkout/auth from upgrade fixture
+purgeDenied(fn()=>Lifecycle::purge($file,true));
 Settings::update(['auth_enabled'=>false,'checkout_required'=>false],Settings::read()['revision']);
 $users=(int)$wpdb->get_var("SELECT COUNT(*) FROM $wpdb->users");
 $orders=wc_get_orders(['limit'=>-1,'return'=>'ids']);
 sort($orders);
-$native=get_user_by('login','fixture_migration_a');
+$native=get_userdata($id);
 purgeCheck($native && get_user_meta($native->ID,'billing_email',true)==='fixture-billing@example.invalid','Native data fixture missing');
 wp_set_current_user($native->ID);
 purgeDenied(fn()=>Lifecycle::purge($file,true));
